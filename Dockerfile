@@ -11,10 +11,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY src/parse.py src/classifier.py src/cache.py src/arr_lookup.py src/app.py ./
-COPY models/mmbert-ft-v6/ /models/mmbert-ft-v6/
+RUN useradd -r -u 1000 appuser && mkdir -p /data && chown appuser:appuser /data
 
-RUN mkdir -p /data && useradd -r -u 1000 appuser && chown -R appuser:appuser /app /data /models
+COPY --chown=appuser:appuser src/parse.py src/classifier.py src/cache.py src/arr_lookup.py src/app.py ./
+COPY --chown=appuser:appuser models/mmbert-ft-v6/ /models/mmbert-ft-v6/
 USER appuser
 
 EXPOSE 8945
