@@ -3,6 +3,7 @@
 Rewrites ONLY the Torznab RSS <title> for accepted matches so Radarr/Sonarr parse
 quality, language, and season/episode reliably without touching downloaded filenames on disk.
 """
+import asyncio
 import logging
 import os
 import pathlib
@@ -77,7 +78,7 @@ def create_app(
                 sonarr_key=os.getenv("SONARR_API_KEY", ""),
             )
         if state["client"] is None:
-            state["client"] = httpx.AsyncClient(timeout=45.0, follow_redirects=True)
+            state["client"] = httpx.AsyncClient(timeout=120.0, follow_redirects=True)
         log.info("mularr-classifier-proxy ready (upstream=%s, shadow_mode=%s)", state["upstream"], state["shadow"])
         yield
         if state["owns_client"] and state["client"] is not None:
@@ -121,7 +122,7 @@ def create_app(
         wanted_label = f"{wanted['type']}:{wanted['title']}({wanted.get('year')})"
         if is_series and wanted.get("season") is not None:
             wanted_label += f" S{wanted['season']:02d}" + (f"E{wanted['episode']:02d}" if wanted.get("episode") is not None else "")
-        model_ver = f"{clf.model_name}@{clf.threshold:.2f}"
+        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f2"
         query_str = clf_mod.format_query(wanted)
 
         results: list[dict | None] = [None] * len(items)
@@ -152,17 +153,22 @@ def create_app(
                 results[idx] = {"accepted": ok, "prob": prob, "reason": reason, "synthesized": syn, "cached": False, "raw": raw_title}
 
         accepted_n = rejected_n = 0
+        now_ts = time.time()
+        audit_rows = []
         for elem, res in zip(items, results):
             assert res is not None
-            dcache.log_audit(
-                wanted_label,
-                res["raw"],
-                res["accepted"],
-                res["prob"],
-                res["reason"],
-                res["synthesized"],
-                res["cached"],
-                shadow,
+            audit_rows.append(
+                (
+                    now_ts,
+                    wanted_label,
+                    res["raw"],
+                    int(res["accepted"]),
+                    float(res["prob"]),
+                    res["reason"],
+                    res["synthesized"],
+                    int(res["cached"]),
+                    int(shadow),
+                )
             )
             if res["accepted"]:
                 accepted_n += 1
@@ -174,6 +180,7 @@ def create_app(
                 rejected_n += 1
                 if not shadow:
                     channel.remove(elem)
+        dcache.log_audit_many(audit_rows)
 
         ms = round((time.perf_counter() - t0) * 1000, 1)
         out_bytes = xml_bytes if shadow else ET.tostring(root, encoding="utf-8", xml_declaration=True)
@@ -184,11 +191,17 @@ def create_app(
         params = dict(request.query_params)
         upstream_url = f"{state['upstream']}/{full_path.lstrip('/')}"
         client: httpx.AsyncClient = state["client"]
-        resp = await client.get(upstream_url, params=params)
+        try:
+            resp = await client.get(upstream_url, params=params)
+        except httpx.HTTPError as exc:
+            log.warning("Upstream Mularr request failed (%s t=%s q=%s): %s", full_path, params.get("t"), params.get("q"), exc)
+            return Response(content=b"Upstream error", status_code=502)
         content_type = resp.headers.get("content-type", "application/xml; charset=utf-8")
 
         action = (params.get("t") or "").lower()
         if resp.status_code != 200 or action not in ("movie", "tvsearch", "search"):
+            if resp.status_code != 200:
+                log.warning("Upstream Mularr returned %d for t=%s q=%s", resp.status_code, action, params.get("q"))
             return Response(content=resp.content, status_code=resp.status_code, media_type=content_type)
 
         wanted = await state["meta"].resolve(params, client)
@@ -196,7 +209,7 @@ def create_app(
             return Response(content=resp.content, status_code=resp.status_code, media_type=content_type)
 
         try:
-            out_xml, stats = filter_torznab_xml(resp.content, wanted)
+            out_xml, stats = await asyncio.to_thread(filter_torznab_xml, resp.content, wanted)
             log.info(
                 "torznab %s '%s' shadow=%s raw=%d scored=%d accepted=%d rejected=%d (%.1f ms)",
                 wanted["type"], wanted["title"], state["shadow"],

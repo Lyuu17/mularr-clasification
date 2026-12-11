@@ -93,7 +93,7 @@ def language(name):
         return "latino"
     if cast:
         return "castellano"
-    if re.search(r"\b(korean|japanese|french|german|italian|alem[aá]n|franc[eé]s|italiano|japon[eé]s|catal[aà]n?|coreano|ruso|chino|portugu[eé]s|ita|fre|fra|ger|deu|jpn|kor|rus|pol|cat)\b", n):
+    if re.search(r"\b(korean|japanese|french|truefrench|vff|vfq|german|deutsch|italian|alem[aá]n|franc[eé]s|italiano|japon[eé]s|catal[aà]n?|coreano|ruso|chino|portugu[eé]s|ita|fre|fra|ger|deu|jpn|kor|rus|pol|cat)\b", n):
         return "other"
     s = name.strip()
     if " " not in s and s.count(".") >= 2:
@@ -172,6 +172,32 @@ _LANG_ARR_TAG = {
     "unknown": "",
 }
 
+_OTHER_LANG_ARR_TAGS = (
+    (r"\b(?:italian|italiano|ita)\b", "ITALiAN"),
+    (r"\b(?:french|franc[eé]s|truefrench|vff|vfq|fre|fra)\b", "FRENCH"),
+    (r"\b(?:german|alem[aá]n|deutsch|ger|deu)\b", "GERMAN"),
+    (r"\b(?:russian|ruso|rus)\b", "RUSSiAN"),
+    (r"\b(?:portuguese|portugu[eé]s|pt-?br)\b", "PORTUGUESE"),
+    (r"\b(?:polish|polaco|pol)\b", "POLiSH"),
+    (r"\b(?:japanese|japon[eé]s|jpn)\b", "JAPANESE"),
+    (r"\b(?:korean|coreano|kor)\b", "KOREAN"),
+    (r"\b(?:chinese|chino|chi|zho)\b", "CHiNESE"),
+    (r"\b(?:catal[aà]n?|cat)\b", "CATALAN"),
+)
+
+
+def _other_lang_arr_tag(release_name: str) -> str:
+    n = release_name.lower()
+    tags = [tag for rx, tag in _OTHER_LANG_ARR_TAGS if re.search(rx, n)]
+    if not tags:
+        return ""
+    has_eng = bool(re.search(r"ingl[eé]s|\benglish\b|\beng\b", n))
+    if has_eng:
+        return " ".join(["MULTi", *tags, "ENGLiSH"])
+    if len(tags) > 1:
+        return " ".join(["MULTi", *tags])
+    return tags[0]
+
 
 def format_arr_title(q, parsed, release_name=""):
     """Synthesize a clean Radarr/Sonarr-parseable Torznab <title> without altering disk filenames."""
@@ -193,7 +219,7 @@ def format_arr_title(q, parsed, release_name=""):
     if src:
         parts.append(src)
     lang = parsed.get("language") or (language(release_name) if release_name else "unknown")
-    lang_tag = _LANG_ARR_TAG.get(lang, "")
+    lang_tag = _other_lang_arr_tag(release_name) if (lang == "other" and release_name) else _LANG_ARR_TAG.get(lang, "")
     if lang_tag:
         parts.append(lang_tag)
     return " ".join(parts)

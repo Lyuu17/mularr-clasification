@@ -147,3 +147,16 @@ def test_format_arr_title():
     rel_m = "Dune Parte Dos (2024) [BluRay 1080p][Castellano AC3 5.1].mkv"
     p_m = parse.parse(rel_m, False, include_language=True)
     assert parse.format_arr_title(q_m, p_m, rel_m) == "Dune: Part Two (2024) 1080p BluRay SPANiSH"
+
+    q_dp = {"type": "movie", "title": "Deadpool 2", "year": 2018}
+    rel_ita = "2018 - Deadpool - ita.avi"
+    assert parse.format_arr_title(q_dp, parse.parse(rel_ita, False, include_language=True), rel_ita) == "Deadpool 2 (2018) ITALiAN"
+
+    rel_ita_eng = "Deadpool.2.2018.UNRATED.ITA-ENG.BRRip.720p.x264-HD4ME.mkv"
+    assert parse.format_arr_title(q_dp, parse.parse(rel_ita_eng, False, include_language=True), rel_ita_eng) == "Deadpool 2 (2018) 720p BluRay MULTi ITALiAN ENGLiSH"
+
+    rel_fr = "Deadpool.2.2018.TRUEFRENCH.1080p.BluRay.x264.mkv"
+    assert parse.format_arr_title(q_dp, parse.parse(rel_fr, False, include_language=True), rel_fr) == "Deadpool 2 (2018) 1080p BluRay FRENCH"
+
+    rel_de = "Deadpool.2.2018.German.1080p.WEB-DL.mkv"
+    assert parse.format_arr_title(q_dp, parse.parse(rel_de, False, include_language=True), rel_de) == "Deadpool 2 (2018) 1080p WEB-DL GERMAN"

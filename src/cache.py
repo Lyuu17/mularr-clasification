@@ -3,6 +3,7 @@ import hashlib
 import json
 import pathlib
 import sqlite3
+import threading
 import time
 
 
@@ -12,6 +13,7 @@ class DecisionCache:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.ttl_seconds = ttl_seconds
         self.max_audit = max_audit
+        self._lock = threading.Lock()
         self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode=WAL;")
         self.conn.execute("PRAGMA synchronous=NORMAL;")
@@ -64,10 +66,11 @@ class DecisionCache:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def get(self, key: str) -> dict | None:
-        row = self.conn.execute(
-            "SELECT accepted, prob, reason, synthesized, created_at FROM decisions WHERE cache_key = ?",
-            (key,),
-        ).fetchone()
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT accepted, prob, reason, synthesized, created_at FROM decisions WHERE cache_key = ?",
+                (key,),
+            ).fetchone()
         if not row:
             return None
         if (time.time() - row[4]) > self.ttl_seconds:
@@ -75,14 +78,15 @@ class DecisionCache:
         return {"accepted": bool(row[0]), "prob": float(row[1]), "reason": row[2], "synthesized": row[3]}
 
     def put(self, key: str, accepted: bool, prob: float, reason: str, synthesized: str) -> None:
-        self.conn.execute(
-            """
-            INSERT OR REPLACE INTO decisions (cache_key, accepted, prob, reason, synthesized, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (key, int(accepted), float(prob), reason, synthesized, time.time()),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT OR REPLACE INTO decisions (cache_key, accepted, prob, reason, synthesized, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (key, int(accepted), float(prob), reason, synthesized, time.time()),
+            )
+            self.conn.commit()
 
     def log_audit(
         self,
@@ -95,26 +99,44 @@ class DecisionCache:
         cached: bool,
         shadow: bool,
     ) -> None:
-        self.conn.execute(
-            """
-            INSERT INTO audit (ts, wanted, raw_title, accepted, prob, reason, synthesized, cached, shadow)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (time.time(), wanted_label, raw_title, int(accepted), float(prob), reason, synthesized, int(cached), int(shadow)),
-        )
-        # Keep audit table bounded
-        self.conn.execute(
-            "DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT ?)",
-            (self.max_audit,),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO audit (ts, wanted, raw_title, accepted, prob, reason, synthesized, cached, shadow)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (time.time(), wanted_label, raw_title, int(accepted), float(prob), reason, synthesized, int(cached), int(shadow)),
+            )
+            self.conn.execute(
+                "DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT ?)",
+                (self.max_audit,),
+            )
+            self.conn.commit()
+
+    def log_audit_many(self, rows: list[tuple]) -> None:
+        if not rows:
+            return
+        with self._lock:
+            self.conn.executemany(
+                """
+                INSERT INTO audit (ts, wanted, raw_title, accepted, prob, reason, synthesized, cached, shadow)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self.conn.execute(
+                "DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT ?)",
+                (self.max_audit,),
+            )
+            self.conn.commit()
 
     def recent_audit(self, limit: int = 50) -> list[dict]:
-        rows = self.conn.execute(
-            "SELECT ts, wanted, raw_title, accepted, prob, reason, synthesized, cached, shadow "
-            "FROM audit ORDER BY id DESC LIMIT ?",
-            (max(1, min(limit, 500)),),
-        ).fetchall()
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT ts, wanted, raw_title, accepted, prob, reason, synthesized, cached, shadow "
+                "FROM audit ORDER BY id DESC LIMIT ?",
+                (max(1, min(limit, 500)),),
+            ).fetchall()
         return [
             {
                 "ts": round(r[0], 1),
@@ -131,7 +153,9 @@ class DecisionCache:
         ]
 
     def count(self) -> int:
-        return int(self.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0])
+        with self._lock:
+            return int(self.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0])
 
     def close(self) -> None:
-        self.conn.close()
+        with self._lock:
+            self.conn.close()
