@@ -160,3 +160,15 @@ def test_format_arr_title():
 
     rel_de = "Deadpool.2.2018.German.1080p.WEB-DL.mkv"
     assert parse.format_arr_title(q_dp, parse.parse(rel_de, False, include_language=True), rel_de) == "Deadpool 2 (2018) 1080p WEB-DL GERMAN"
+
+
+def test_strip_tracker_prefix():
+    assert (
+        parse.strip_tracker_prefix("[kad emule-qt.org] Soy leyenda (2007) [m1080p].mkv")
+        == "Soy leyenda (2007) [m1080p].mkv"
+    )
+    assert (
+        parse.strip_tracker_prefix("[www.hispashare.org] Matrix (1999).mkv")
+        == "Matrix (1999).mkv"
+    )
+    assert parse.strip_tracker_prefix("[S02.E14] Avatar.mkv") == "[S02.E14] Avatar.mkv"

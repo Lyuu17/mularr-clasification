@@ -123,6 +123,18 @@ def explicit_year(name):
     return years[-1] if years else None
 
 
+_TRACKER_PREFIX_RX = re.compile(
+    r"^(?:\[\s*(?:kad(?:\s+[^\]]+)?|ed2k(?:\s+[^\]]+)?|emule[^\]]*|www\.[^\]]+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:org|com|net|es|tv|to|io|me|info|cc|xyz|eu))\s*\]\s*)+",
+    re.I,
+)
+
+
+def strip_tracker_prefix(name: str) -> str:
+    """Strip leading Mularr/eD2k network tags like '[kad emule-qt.org] ' before model scoring."""
+    cleaned = _TRACKER_PREFIX_RX.sub("", name.strip()).strip()
+    return cleaned or name.strip()
+
+
 def parse(name, is_series, include_language=False):
     s, e = season_episode(name, is_series)
     res = {"season": s, "episode": e, "resolution": resolution(name), "fake": fake(name)}

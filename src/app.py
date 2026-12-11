@@ -123,7 +123,7 @@ def create_app(
         wanted_label = f"{wanted['type']}:{wanted['title']}({wanted.get('year')})"
         if is_series and wanted.get("season") is not None:
             wanted_label += f" S{wanted['season']:02d}" + (f"E{wanted['episode']:02d}" if wanted.get("episode") is not None else "")
-        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f2"
+        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f3"
         query_str = clf_mod.format_query(wanted)
 
         results: list[dict | None] = [None] * len(items)
@@ -147,7 +147,7 @@ def create_app(
             to_score.append((idx, ckey, raw_title, parsed))
 
         if to_score:
-            probs = clf.score_many([(query_str, r) for _, _, r, _ in to_score])
+            probs = clf.score_many([(query_str, title_parse.strip_tracker_prefix(r)) for _, _, r, _ in to_score])
             for (idx, ckey, raw_title, parsed), prob in zip(to_score, probs):
                 ok = prob >= clf.threshold
                 syn = title_parse.format_arr_title(wanted, parsed, raw_title) if ok else ""
