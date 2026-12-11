@@ -88,6 +88,19 @@ class DecisionCache:
             )
             self.conn.commit()
 
+    def put_many(self, rows: list[tuple]) -> None:
+        if not rows:
+            return
+        with self._lock:
+            self.conn.executemany(
+                """
+                INSERT OR REPLACE INTO decisions (cache_key, accepted, prob, reason, synthesized, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self.conn.commit()
+
     def log_audit(
         self,
         wanted_label: str,

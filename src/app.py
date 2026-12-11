@@ -51,6 +51,7 @@ def create_app(
     cfg_threads = int(os.getenv("OMP_NUM_THREADS", os.getenv("CLASSIFIER_THREADS", "4")))
     cfg_threshold = float(os.getenv("CLASSIFIER_THRESHOLD", "0.60"))
     cfg_cache_db = os.getenv("CACHE_DB", "/data/decisions.db")
+    cfg_stop_after = int(os.getenv("STOP_PAGINATING_AFTER_ACCEPTED", "25"))
 
     state: dict = {
         "upstream": cfg_upstream,
@@ -127,6 +128,8 @@ def create_app(
 
         results: list[dict | None] = [None] * len(items)
         to_score: list[tuple[int, str, str, dict]] = []
+        cache_rows: list[tuple] = []
+        now_ts = time.time()
 
         for idx, elem in enumerate(items):
             raw_title = (elem.findtext("title") or "").strip()
@@ -138,7 +141,7 @@ def create_app(
             parsed = title_parse.parse(raw_title, is_series, include_language=True)
             rej, reason = title_parse.fast_reject(wanted, parsed, raw_title)
             if rej:
-                dcache.put(ckey, False, 0.0, reason or "prefilter", "")
+                cache_rows.append((ckey, 0, 0.0, reason or "prefilter", "", now_ts))
                 results[idx] = {"accepted": False, "prob": 0.0, "reason": reason or "prefilter", "synthesized": "", "cached": False, "raw": raw_title}
                 continue
             to_score.append((idx, ckey, raw_title, parsed))
@@ -149,8 +152,10 @@ def create_app(
                 ok = prob >= clf.threshold
                 syn = title_parse.format_arr_title(wanted, parsed, raw_title) if ok else ""
                 reason = "model_accept" if ok else "model_reject"
-                dcache.put(ckey, ok, prob, reason, syn)
+                cache_rows.append((ckey, int(ok), float(prob), reason, syn, now_ts))
                 results[idx] = {"accepted": ok, "prob": prob, "reason": reason, "synthesized": syn, "cached": False, "raw": raw_title}
+
+        dcache.put_many(cache_rows)
 
         accepted_n = rejected_n = 0
         now_ts = time.time()
@@ -181,6 +186,13 @@ def create_app(
                 if not shadow:
                     channel.remove(elem)
         dcache.log_audit_many(audit_rows)
+
+        if not shadow and cfg_stop_after > 0 and accepted_n >= cfg_stop_after:
+            # Stop Radarr/Sonarr from re-querying slow upstream pages once we already have plenty of matches
+            for child in list(channel):
+                if child.tag.endswith("}response") or child.tag == "response":
+                    off = int(child.attrib.get("offset", "0") or 0)
+                    child.attrib["total"] = str(off + accepted_n)
 
         ms = round((time.perf_counter() - t0) * 1000, 1)
         out_bytes = xml_bytes if shadow else ET.tostring(root, encoding="utf-8", xml_declaration=True)
