@@ -19,6 +19,7 @@ import classifier as clf_mod
 import parse as title_parse
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("mularr-proxy")
 
 TORZNAB_NS = "http://torznab.com/schemas/2015/feed"

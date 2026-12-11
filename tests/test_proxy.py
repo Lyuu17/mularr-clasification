@@ -71,17 +71,46 @@ def make_mock_client():
         if "/api/v3/movie" in url:
             return httpx.Response(
                 200,
-                json=[{
-                    "title": "Dune: Part Two",
-                    "originalTitle": "Dune: Part Two",
-                    "year": 2024,
-                    "imdbId": "tt15239678",
-                    "tmdbId": 693134,
-                    "alternateTitles": [{"title": "Dune: Parte dos"}, {"title": "Дюна 2"}],
-                }],
+                json=[
+                    {
+                        "title": "Dune: Part Two",
+                        "originalTitle": "Dune: Part Two",
+                        "year": 2024,
+                        "imdbId": "tt15239678",
+                        "tmdbId": 693134,
+                        "alternateTitles": [{"title": "Dune: Parte dos"}, {"title": "Дюна 2"}],
+                    },
+                    {
+                        "title": "The Empty Man",
+                        "originalTitle": "The Empty Man",
+                        "year": 2020,
+                        "imdbId": "tt5867314",
+                        "tmdbId": 516632,
+                        "alternateTitles": [{"title": "Mensajero del ultimo dia"}],
+                    },
+                    {
+                        "title": "Blade Runner 2049",
+                        "originalTitle": "Blade Runner 2049",
+                        "year": 2017,
+                        "imdbId": "tt1856101",
+                        "tmdbId": 335984,
+                        "alternateTitles": [],
+                    },
+                ],
             )
         if "/api/v3/series" in url:
-            return httpx.Response(200, json=[])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "title": "The Mandalorian",
+                        "year": 2019,
+                        "imdbId": "tt8111088",
+                        "tvdbId": 361753,
+                        "alternateTitles": [{"title": "El Mandaloriano"}],
+                    }
+                ],
+            )
         if request.url.params.get("t") == "caps":
             return httpx.Response(200, content=SAMPLE_CAPS_XML, headers={"content-type": "application/xml"})
         return httpx.Response(200, content=SAMPLE_DUNE_XML, headers={"content-type": "application/xml"})
@@ -179,3 +208,66 @@ def test_proxy_with_real_onnx_model_if_present(tmp_path):
         items = ET.fromstring(r.content).findall("./channel/item")
         assert len(items) == 1
         assert items[0].findtext("title") == "Dune: Part Two (2024) 1080p BluRay SPANiSH"
+
+
+@pytest.mark.parametrize(
+    "params,expected_type,expected_title,expected_year,expected_s,expected_e",
+    [
+        (
+            {"t": "search", "cat": "2000,2010,2020,2030,2040", "q": "Empty Man 2020"},
+            "movie", "The Empty Man", 2020, None, None,
+        ),
+        (
+            {"t": "search", "cat": "2000,2040", "q": "Blade Runner 2049 2017"},
+            "movie", "Blade Runner 2049", 2017, None, None,
+        ),
+        (
+            {"t": "search", "cat": "2000", "q": "Blade Runner 2049"},
+            "movie", "Blade Runner 2049", 2017, None, None,
+        ),
+        (
+            {"t": "search", "cat": "5000,5030,5040", "q": "Mandalorian S01E03"},
+            "series", "The Mandalorian", 2019, 1, 3,
+        ),
+        (
+            {"t": "search", "cat": "5000", "q": "Mandalorian S02"},
+            "series", "The Mandalorian", 2019, 2, None,
+        ),
+    ],
+)
+def test_generic_torznab_search_resolution(params, expected_type, expected_title, expected_year, expected_s, expected_e):
+    import asyncio
+    meta = arr_lookup.ArrMetadataCache("http://radarr", "k1", "http://sonarr", "k2")
+
+    async def _run():
+        async with make_mock_client() as client:
+            return await meta.resolve(params, client)
+
+    got = asyncio.run(_run())
+    assert got is not None
+    assert got["type"] == expected_type
+    assert got["title"] == expected_title
+    assert got["year"] == expected_year
+    if expected_type == "series":
+        assert got["season"] == expected_s
+        assert got["episode"] == expected_e
+
+
+def test_proxy_generic_t_search_scores_and_logs(tmp_path):
+    stub = StubClassifier()
+    dcache = cache_mod.DecisionCache(tmp_path / "tsearch.db")
+    meta = arr_lookup.ArrMetadataCache("http://radarr", "k1", "http://sonarr", "k2")
+    app = proxy_app.create_app(
+        upstream_base="http://mularr",
+        classifier=stub,
+        decision_cache=dcache,
+        meta_cache=meta,
+        shadow_mode=True,
+        http_client=make_mock_client(),
+    )
+    with TestClient(app) as client:
+        r = client.get("/api/as-torznab-indexer?t=search&cat=2000,2010,2040&q=Dune+Part+Two+2024")
+        assert r.status_code == 200
+        dbg = client.get("/debug/recent?limit=10").json()
+        assert len(dbg["items"]) == 5
+        assert dbg["items"][0]["wanted"] == "movie:Dune: Part Two(2024)"
