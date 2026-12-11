@@ -12,13 +12,14 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/parse.py src/classifier.py src/cache.py src/arr_lookup.py src/app.py ./
+COPY models/mmbert-ft-v6/ /models/mmbert-ft-v6/
 
-RUN mkdir -p /data /models && useradd -r -u 1000 appuser && chown -R appuser:appuser /app /data /models
+RUN mkdir -p /data && useradd -r -u 1000 appuser && chown -R appuser:appuser /app /data /models
 USER appuser
 
 EXPOSE 8945
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8945/health', timeout=3)"
 
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8945", "--workers", "1"]

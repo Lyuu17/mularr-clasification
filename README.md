@@ -26,18 +26,19 @@ Evaluated on **4 CPU threads** against the **1,170-entry zero-leakage gold bench
 
 ## Quick Start (Docker / Dockge)
 
-1. Place your trained INT8 ONNX model (`model_int8.onnx`, `tokenizer.json`, `classifier_meta.json`) under `./models/mmbert-ft-v6/` (see Training below if building from scratch).
-2. Copy `.env.example` to `.env` and fill in `MULARR_URL`, `RADARR_URL`, `RADARR_API_KEY`, `SONARR_URL`, `SONARR_API_KEY`.
-3. Start the stack (starts in `SHADOW_MODE=true` by default so you can inspect decisions before filtering live):
+The prebuilt `ghcr.io/lyuu17/mularr-clasification:latest` image already bundles the `mmbert-ft-v6` INT8 ONNX model (~600 MB total image, ~455 MB steady RAM):
+
+1. Paste [compose.yaml](compose.yaml) into Dockge (or copy `.env.example` to `.env`) and fill in `MULARR_URL`, `RADARR_URL`, `RADARR_API_KEY`, `SONARR_URL`, `SONARR_API_KEY`.
+2. Deploy (`SHADOW_MODE=true` is enabled by default so you can inspect decisions before filtering live):
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
-4. Check health and RAM usage:
+3. Check health and RAM usage:
    ```bash
    curl http://localhost:8945/health
    ```
-5. Point Radarr/Sonarr's Mularr Torznab indexer URL to port `8945`, run a few Interactive Searches, and inspect `http://localhost:8945/debug/recent`.
-6. Once satisfied, set `SHADOW_MODE=false` and restart the container.
+4. Point Radarr/Sonarr's Mularr Torznab indexer port to `8945`, run a few Interactive Searches, and inspect `http://localhost:8945/debug/recent`.
+5. Once satisfied, set `SHADOW_MODE=false` and restart the container.
 
 ## Running Tests
 

@@ -1,6 +1,6 @@
 services:
   mularr-classifier-proxy:
-    build: .
+    image: ghcr.io/lyuu17/mularr-clasification:latest
     container_name: mularr-classifier-proxy
     restart: unless-stopped
     ports:
@@ -15,15 +15,14 @@ services:
       CLASSIFIER_THRESHOLD: ${CLASSIFIER_THRESHOLD:-0.55}
       CLASSIFIER_THREADS: ${CLASSIFIER_THREADS:-4}
       OMP_NUM_THREADS: ${CLASSIFIER_THREADS:-4}
-      # Start in shadow mode to inspect /debug/recent before filtering live searches
       SHADOW_MODE: ${SHADOW_MODE:-true}
       FAIL_OPEN: ${FAIL_OPEN:-true}
       CACHE_DB: /data/decisions.db
     volumes:
-      # Place trained ONNX model folder (309 MB) in ./models/mmbert-ft-v6
-      - ./models:/models:ro
-      - ./data:/data
-    # Hard resource guardrails (actual steady RSS ~455 MB, peak ~620 MB)
+      - mularr_classifier_data:/data
     mem_limit: 1g
     cpus: "4.0"
     cpu_shares: 256
+
+volumes:
+  mularr_classifier_data:
