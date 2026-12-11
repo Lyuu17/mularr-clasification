@@ -1,0 +1,70 @@
+# mularr-classifier
+
+Lightweight, CPU-only local title classifier and Torznab proxy for **Radarr**, **Sonarr**, and **Mularr** (eD2k / Hispashare / messy Spanish & English P2P filenames).
+
+Combines a hardened deterministic parser ([src/parse.py](src/parse.py)) with a fine-tuned **`jhu-clsp/mmBERT-base`** multilingual ModernBERT INT8 ONNX classifier (`309 MB`) — running in **~455 MB steady / ~619 MB peak RAM** (well under a 4 GB cap, zero PyTorch or Ollama daemon required at runtime).
+
+## Key Results
+
+Evaluated on **4 CPU threads** against the **1,170-entry zero-leakage gold benchmark** ([lab/eval_1000.json](lab/eval_1000.json), 0% title/AKA overlap with training):
+
+| Metric | Value |
+|---|---|
+| **Decision accuracy** (`eval_1000.json`, n=1,170) | **99.9%** (`1,169 / 1,170`) |
+| **Precision / Recall** | **99.8% precision** (`1` FP) / **100.0% recall** (`0` FNs) |
+| **Deterministic parser (`parse.py`)** | **100.0%** (`1,170 / 1,170` on season, episode, resolution, fake, language) |
+| **CPU latency (4 threads)** | **19.5 ms/entry** (`22.8 s` for 1,170 entries; `p50 = 0 ms` via prefilter) |
+| **Memory footprint** | **455 MB steady / 619 MB peak RSS** (pure `onnxruntime` + `tokenizers`) |
+
+## Architecture
+
+- **Torznab Proxy ([src/app.py](src/app.py))**: Sits between Radarr/Sonarr and Mularr on port `8945`.
+- **Automatic AKA Resolution ([src/arr_lookup.py](src/arr_lookup.py))**: Queries Radarr/Sonarr `/api/v3` (read-only, 15 min cache) to fetch canonical title, year, and Latin-prioritized `alternateTitles`.
+- **0-ms Deterministic Prefilter ([src/parse.py](src/parse.py))**: Rejects non-video/eBook/ROM/subtitle/Synology fakes, explicit TV episodes on movie searches, wrong movie years (`|year - wanted| >= 2`), and wrong season/episode numbers before invoking the model.
+- **SQLite WAL Decision Cache ([src/cache.py](src/cache.py))**: 30-day cache + `/debug/recent` audit log.
+- **Disk Filenames Untouched**: Rewrites *only* the Torznab RSS `<title>` for accepted matches so Radarr/Sonarr parse quality, source, language, and S/E cleanly; original `<link>`, `<enclosure>`, `<guid>`, and downloaded filenames remain unchanged.
+
+## Quick Start (Docker / Dockge)
+
+1. Place your trained INT8 ONNX model (`model_int8.onnx`, `tokenizer.json`, `classifier_meta.json`) under `./models/mmbert-ft-v6/` (see Training below if building from scratch).
+2. Copy `.env.example` to `.env` and fill in `MULARR_URL`, `RADARR_URL`, `RADARR_API_KEY`, `SONARR_URL`, `SONARR_API_KEY`.
+3. Start the stack (starts in `SHADOW_MODE=true` by default so you can inspect decisions before filtering live):
+   ```bash
+   docker compose up -d --build
+   ```
+4. Check health and RAM usage:
+   ```bash
+   curl http://localhost:8945/health
+   ```
+5. Point Radarr/Sonarr's Mularr Torznab indexer URL to port `8945`, run a few Interactive Searches, and inspect `http://localhost:8945/debug/recent`.
+6. Once satisfied, set `SHADOW_MODE=false` and restart the container.
+
+## Running Tests
+
+```bash
+pytest tests/ -v
+```
+
+Includes 73 automated tests:
+- `tests/test_parse.py`: 66 parser & prefilter unit/regression tests
+- `tests/test_proxy.py`: 3 FastAPI Torznab proxy integration tests (live mode, shadow mode, real ONNX model)
+- `tests/test_eval_1000.py`: 4 automated 1,170-entry zero-leakage & SLO gate tests
+
+## Training / Rebuilding the INT8 ONNX Model
+
+```bash
+# Install training deps (plus PyTorch CUDA or ROCm for your GPU)
+pip install -r requirements-train.txt
+
+# 1. Generate zero-leakage synthetic + hard-negative dataset
+python lab/train/gen_data.py
+
+# 2. Fine-tune jhu-clsp/mmBERT-base and export dynamic INT8 ONNX (~309 MB)
+python lab/train/train_encoder.py \
+  --base jhu-clsp/mmBERT-base \
+  --out models/mmbert-ft-v6 \
+  --epochs 3 --batch-size 16 --lr 2.5e-5 --fp-weight 1.6 --target-precision 0.99
+
+# 3. Benchmark on 4 CPU threads
+python lab/bench.py --onnx models/mmbert-ft-v6 --threshold 0.55 --cases eval_1000.json --prefilter --threads 4 --onnx-batch 16
+```
