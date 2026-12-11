@@ -103,6 +103,7 @@ def test_source_regressions(name, expected):
         ("Frank Herbert - Dune.epub", True),
         ("Ancient.Aliens.8x08.mp4.vsmeta", True),
         ("Show.S01E01.srt", True),
+        ("Blade.Runner.1982.Final.Cut.smi", True),
         ("AVATAR.2009.DVDSCR.XviD.avi.ini", True),
         ("Stranger Things - 4x01 - mediainfo.xml", True),
         ("avatar_80.gif.v1563358799", True),
@@ -161,14 +162,7 @@ def test_format_arr_title():
     rel_de = "Deadpool.2.2018.German.1080p.WEB-DL.mkv"
     assert parse.format_arr_title(q_dp, parse.parse(rel_de, False, include_language=True), rel_de) == "Deadpool 2 (2018) 1080p WEB-DL GERMAN"
 
-
-def test_strip_tracker_prefix():
-    assert (
-        parse.strip_tracker_prefix("[kad emule-qt.org] Soy leyenda (2007) [m1080p].mkv")
-        == "Soy leyenda (2007) [m1080p].mkv"
-    )
-    assert (
-        parse.strip_tracker_prefix("[www.hispashare.org] Matrix (1999).mkv")
-        == "Matrix (1999).mkv"
-    )
-    assert parse.strip_tracker_prefix("[S02.E14] Avatar.mkv") == "[S02.E14] Avatar.mkv"
+    # Never duplicate "(2021) (2021)" when Sonarr/Radarr title already includes the year
+    q_inv = {"type": "series", "title": "INVINCIBLE (2021)", "year": 2021, "season": 1, "episode": 1}
+    rel_inv = "Invincible.S01E01.1080p.WEB-DL.MULTi.mkv"
+    assert parse.format_arr_title(q_inv, parse.parse(rel_inv, True, include_language=True), rel_inv) == "INVINCIBLE (2021) S01E01 1080p WEB-DL MULTi SPANiSH"

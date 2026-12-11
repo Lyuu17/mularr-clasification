@@ -12,7 +12,7 @@ FAKE_EXTS = {
     "wma", "pkg", "dmg", "bin", "cue", "cab", "gz", "tar", "bz2", "xz",
     "com", "pif", "jar", "ps1", "part", "html", "htm", "doc", "docx",
     "epub", "mobi", "lit", "azw", "azw3", "kfx", "cbr", "cbz", "torrent",
-    "srt", "ass", "ssa", "sub", "idx", "sup", "vsmeta", "mta", "m3u", "pls",
+    "srt", "ass", "ssa", "sub", "idx", "sup", "smi", "vsmeta", "mta", "m3u", "pls",
     "ini", "xml", "json", "sfv", "md5", "sha1", "par", "par2", "nzb", "log",
     "dat", "cfg", "overlay",
     # Retro/console ROMs
@@ -123,18 +123,6 @@ def explicit_year(name):
     return years[-1] if years else None
 
 
-_TRACKER_PREFIX_RX = re.compile(
-    r"^(?:\[\s*(?:kad(?:\s+[^\]]+)?|ed2k(?:\s+[^\]]+)?|emule[^\]]*|www\.[^\]]+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:org|com|net|es|tv|to|io|me|info|cc|xyz|eu))\s*\]\s*)+",
-    re.I,
-)
-
-
-def strip_tracker_prefix(name: str) -> str:
-    """Strip leading Mularr/eD2k network tags like '[kad emule-qt.org] ' before model scoring."""
-    cleaned = _TRACKER_PREFIX_RX.sub("", name.strip()).strip()
-    return cleaned or name.strip()
-
-
 def parse(name, is_series, include_language=False):
     s, e = season_episode(name, is_series)
     res = {"season": s, "episode": e, "resolution": resolution(name), "fake": fake(name)}
@@ -214,7 +202,7 @@ def _other_lang_arr_tag(release_name: str) -> str:
 def format_arr_title(q, parsed, release_name=""):
     """Synthesize a clean Radarr/Sonarr-parseable Torznab <title> without altering disk filenames."""
     parts = [q["title"]]
-    if q.get("year"):
+    if q.get("year") and f"({q['year']})" not in q["title"]:
         parts.append(f"({q['year']})")
     if q["type"] == "series":
         s, e = parsed.get("season"), parsed.get("episode")

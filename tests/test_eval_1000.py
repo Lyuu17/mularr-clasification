@@ -68,7 +68,7 @@ def test_eval_1000_parse_exact(eval_1000):
 
 def test_eval_1000_winning_onnx_slo_gate(eval_1000):
     model_dir = next(
-        (MODELS_DIR / n for n in ("mmbert-ft-v6", "mmbert-ft-v5", "mmbert-ft-v4")
+        (MODELS_DIR / n for n in ("mmbert-ft-v8", "mmbert-ft-v6", "mmbert-ft-v5", "mmbert-ft-v4")
          if (MODELS_DIR / n / "model_int8.onnx").exists()),
         None,
     )
@@ -118,3 +118,76 @@ def test_eval_1000_winning_onnx_slo_gate(eval_1000):
     assert recall_pct >= 98.5, f"recall {recall_pct:.2f}% < 98.5% (fn={fn})"
     assert ms_avg <= 45.0, f"latency {ms_avg:.1f} ms/entry > 45.0 ms"
     assert peak_mb <= 1200.0, f"peak RSS {peak_mb:.1f} MB > 1200 MB (hard cap 4096 MB)"
+
+
+def test_eval_torznab_live_raw_prefix_invariance_slo_gate():
+    """Verify mmbert-ft-v8 passes >=98.5% on 934 unseen live Radarr+Sonarr Torznab items with ZERO prefix stripping."""
+    live_path = TITLES_DIR / "eval_torznab_live.json"
+    if not live_path.exists():
+        pytest.skip("eval_torznab_live.json not present")
+    model_dir = MODELS_DIR / "mmbert-ft-v8"
+    if not (model_dir / "model_int8.onnx").exists():
+        pytest.skip("mmbert-ft-v8 ONNX model not present locally")
+
+    cases = json.loads(live_path.read_text(encoding="utf-8"))
+    clf = clf_mod.OnnxTitleClassifier(model_dir, threads=4, threshold=0.55)
+
+    # Confirm raw prefix invariance (NO stripping!) on real live Mularr examples
+    raw_pairs = [
+        (
+            clf_mod.format_query({"type": "movie", "title": "I Am Legend", "year": 2007, "aka": ["Soy leyenda"]}),
+            "[kad emule-qt.org] Soy leyenda (2007) [(Final Cinematografico) m1080p h264 AC3 5.1 Spa Eng Fre +Sub].mkv",
+        ),
+        (
+            clf_mod.format_query({"type": "movie", "title": "BlacKkKlansman", "year": 2018, "aka": ["Infiltrado del KKKlan"]}),
+            "[kad emule-qt.org] BlacKkKlansman.2018.1080p.BluRay.x264-GECKOS.mkv",
+        ),
+        (
+            clf_mod.format_query({"type": "series", "title": "Loki", "year": 2021, "aka": []}),
+            "Marvel's.Loki.1x01.Glorious.Purpose.720p.WEBRip.x264.[tvu.org.ru].mkv",
+        ),
+        (
+            clf_mod.format_query({"type": "movie", "title": "Blade Runner", "year": 1982, "aka": []}),
+            "blade.runner.1982.the.final.cut.2160p.uhd.bluray.x265-depth.sample.mkv",
+        ),
+    ]
+    p_scores = clf.score_many(raw_pairs, batch_size=8)
+    assert p_scores[0] >= 0.90, f"Expected [kad] Soy leyenda >= 0.90, got {p_scores[0]:.4f}"
+    assert p_scores[1] >= 0.90, f"Expected [kad] BlacKkKlansman >= 0.90, got {p_scores[1]:.4f}"
+    assert p_scores[2] >= 0.80, f"Expected Marvel's Loki >= 0.80, got {p_scores[2]:.4f}"
+    assert p_scores[3] < 0.20, f"Expected .sample.mkv < 0.20, got {p_scores[3]:.4f}"
+
+    tp = fp = tn = fn = 0
+    to_score = []
+    for c in cases:
+        q, rel = c["q"], c["release"]
+        exp_dec = bench.decision(q, c["exp"])
+        p = parse.parse(rel, q["type"] == "series", include_language=True)
+        rej, _ = parse.fast_reject(q, p, rel)
+        if rej:
+            if not exp_dec:
+                tn += 1
+            else:
+                fn += 1
+        else:
+            to_score.append((q, rel, p, exp_dec))
+
+    probs = clf.score_many([(clf_mod.format_query(q), rel) for q, rel, _, _ in to_score], batch_size=8)
+    for (q, rel, p, exp_dec), prob in zip(to_score, probs):
+        pred_dec = bench.decision(q, {"same_title": prob >= clf.threshold, **p})
+        if pred_dec and exp_dec:
+            tp += 1
+        elif pred_dec and not exp_dec:
+            fp += 1
+        elif not pred_dec and not exp_dec:
+            tn += 1
+        else:
+            fn += 1
+
+    n = len(cases)
+    decision_pct = 100.0 * (tp + tn) / n
+    precision_pct = 100.0 * tp / (tp + fp) if (tp + fp) else 100.0
+    recall_pct = 100.0 * tp / (tp + fn) if (tp + fn) else 100.0
+    assert decision_pct >= 98.5, f"live Torznab decision {decision_pct:.2f}% < 98.5% (tp={tp}, fp={fp}, tn={tn}, fn={fn})"
+    assert precision_pct >= 99.0, f"live Torznab precision {precision_pct:.2f}% < 99.0% (fp={fp})"
+    assert recall_pct >= 98.0, f"live Torznab recall {recall_pct:.2f}% < 98.0% (fn={fn})"

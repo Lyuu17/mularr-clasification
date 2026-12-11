@@ -6,15 +6,15 @@ Combines a hardened deterministic parser ([src/parse.py](src/parse.py)) with a f
 
 ## Key Results
 
-Evaluated on **4 CPU threads** against the **1,170-entry zero-leakage gold benchmark** ([lab/eval_1000.json](lab/eval_1000.json), 0% title/AKA overlap with training):
+Evaluated on **4 CPU threads** against **2,104+ zero-leakage test cases** (`0%` title/AKA overlap with training, **no regex prefix stripping**):
 
 | Metric | Value |
 |---|---|
-| **Decision accuracy** (`eval_1000.json`, n=1,170) | **99.9%** (`1,169 / 1,170`) |
-| **Precision / Recall** | **99.8% precision** (`1` FP) / **100.0% recall** (`0` FNs) |
-| **Deterministic parser (`parse.py`)** | **100.0%** (`1,170 / 1,170` on season, episode, resolution, fake, language) |
-| **CPU latency (4 threads)** | **19.5 ms/entry** (`22.8 s` for 1,170 entries; `p50 = 0 ms` via prefilter) |
-| **Memory footprint** | **455 MB steady / 619 MB peak RSS** (pure `onnxruntime` + `tokenizers`) |
+| **`eval_1000.json`** (n=1,170 zero-leakage benchmark) | **99.7%** decision (`99.6%` prec / `99.6%` rec) |
+| **`eval_torznab_live.json`** (n=934 unseen live Radarr+Sonarr Torznab) | **99.0%** decision (`100.0%` prec / `98.7%` rec) |
+| **Deterministic parser (`parse.py`)** | **100.0%** exact on season, episode, resolution, fake, language |
+| **CPU latency (4 threads)** | **18.7 ms/entry** on `eval_1000.json` (`p50 = 0 ms` via prefilter) |
+| **Memory footprint** | **~535 MB steady / 624 MB peak RSS** (pure `onnxruntime` + `tokenizers`) |
 
 ## Architecture
 
@@ -26,7 +26,7 @@ Evaluated on **4 CPU threads** against the **1,170-entry zero-leakage gold bench
 
 ## Quick Start (Docker / Dockge)
 
-The prebuilt `ghcr.io/lyuu17/mularr-clasification:latest` image already bundles the `mmbert-ft-v6` INT8 ONNX model (~600 MB total image, ~455 MB steady RAM):
+The prebuilt `ghcr.io/lyuu17/mularr-clasification:latest` image already bundles the `mmbert-ft-v8` INT8 ONNX model (~342 MiB compressed, ~535 MB steady RAM):
 
 1. Paste [compose.yaml](compose.yaml) into Dockge (or copy `.env.example` to `.env`) and fill in `MULARR_URL`, `RADARR_URL`, `RADARR_API_KEY`, `SONARR_URL`, `SONARR_API_KEY`.
 2. Deploy (`SHADOW_MODE=true` is enabled by default so you can inspect decisions before filtering live):

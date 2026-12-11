@@ -11,7 +11,7 @@ import unicodedata
 
 HERE = pathlib.Path(__file__).resolve().parent
 TITLES_DIR = HERE.parent
-OUT_DIR = TITLES_DIR.parent / "local_data" / "train_data"
+OUT_DIR = TITLES_DIR / "local_data" / "train_data"
 
 # Disjoint catalog of movies & series (zero overlap with cases.json, holdout.json, eval_extended.json)
 MOVIES = [
@@ -420,8 +420,36 @@ EDITIONS = [
     "", "", "", "", "",  # most releases have no edition tag
     "Extended", "Extended Cut", "Director's Cut", "Final Cut", "Unrated",
     "Remastered", "Version Extendida", "Edicion Extendida", "Edicion Especial",
-    "3D SBS", "IMAX", "4K Remasterizada",
+    "Montaje Internacional", "Montaje del Director", "La versión de trabajo",
+    "Final Cinematografico", "Final Alternativo", "3D SBS", "IMAX", "4K Remasterizada",
 ]
+TORZNAB_PREFIXES = [
+    "[kad emule-qt.org] ",
+    "[kad emule-qt.org] ",
+    "[kad emule-qt.org] ",
+    "[torrent emule-qt.org] ",
+    "[torrent emule-qt.org] ",
+    "[usenet emule-qt.org] ",
+    "[torrent emule-qt.org] www.Torrenting.com - ",
+    "[torrent emule-qt.org] www.UIndex.org - ",
+    "(DivX - ITA) - ",
+    "[DivX - ITA] ",
+    "[Film- Ita] ",
+    "[Serie TV] ",
+    "[HDTeam] ",
+    "[www.hispashare.org] ",
+    "x ",
+]
+DIRECTORS = [
+    "Ridley Scott", "Christopher Nolan", "Denis Villeneuve", "Martin Scorsese",
+    "Quentin Tarantino", "Steven Spielberg", "Guillermo del Toro", "Matt Reeves",
+    "David Fincher", "Bong Joon-ho", "Hayao Miyazaki", "Pedro Almodovar",
+]
+NOISY_FOREIGN_AKAS = [
+    "Zárení", "I lampsi", "Derakhshesh", "Porlash", "Moliaveidis",
+    "Sreka", "Hum Hain Lajawaab", "O Conde", "Pułapka", "Zateryannyy mir",
+]
+STUDIO_PREFIXES = ["Marvel's ", "Marvels.", "Disney's ", "HBO's ", "Netflix ", "BBC "]
 EXTRA_SUFFIXES = [
     "2", "II", "3", "III", "Parte 2", "Capitulo 2", "Reloaded", "Returns",
     "Origins", "El Regreso", "La Venganza", "Files", "Chronicles", "Diaries",
@@ -478,22 +506,60 @@ def render_movie_release(title_str, year, rng, fake=False):
     ext = rng.choice(FAKE_EXTS) if fake else rng.choice(VIDEO_EXTS)
     ed = rng.choice(EDITIONS)
     r_style = rng.random()
-    if r_style < 0.12 and not fake:  # minimal real eD2k style: "Avatar (Esp).avi", "Avatar (2009).mkv", "Avatar.mkv"
+    if r_style < 0.10 and not fake:  # minimal real eD2k style: "Avatar (Esp).avi", "Avatar (2009).mkv", "Avatar.mkv"
         choice = rng.randrange(3)
         if choice == 0:
             return f"{title_str} ({rng.choice(['Esp', 'Castellano', 'Dual', 'VOSE'])}){ext or '.avi'}"
         if choice == 1 and year:
             return f"{title_str} ({year}){ext or '.mkv'}"
         return f"{title_str}{ext or '.mkv'}"
-    if r_style < 0.42:  # dotted scene style (with optional edition right after title!)
+    if r_style < 0.24 and not fake:  # Space-separated modern torrent / MIRCrew / Wrm / genre-paren / director-prefixed
+        sub = rng.randrange(6)
+        yr_s = str(year) if year else "2020"
+        if sub == 0:
+            tech = rng.choice([
+                "HYBRID BluRay 1080p DTS-HD MA TrueHD 7.1 Atmos x264-MgB",
+                "HYBRiD 2160p UHD HDR10+ BluRay AV1 Opus MULTi-GRP",
+                "Bdrip a720P x264 Ac3-Siluhd",
+                "1080p BluRay x265 HEVC 10bit AAC 7.1",
+                "BRRip x264-LAMA",
+                "720p BluRay-LAMA",
+            ])
+            return f"{title_str} {yr_s} {tech}{rng.choice(['.mkv', '.mp4', ''])}"
+        if sub == 1:
+            it_tag = rng.choice([
+                f"({yr_s}) AC3 5.1 ITA.ENG 1080p H265 sub ita.eng Sp33dy94-MIRCrew.mkv",
+                f"{yr_s} Ita Webrip Ac3 x264-Wrm.mkv",
+                f"{yr_s} Italian Md 1080P Hdts x264-Wrs.mkv",
+                f"({yr_s}) Bluray-1080p h265 AC3[IT+EN] [IT+EN].mkv",
+                f"({yr_s}) (AC3 BRrip da 1080p by MAPIEL) {rng.choice(['1a parte', '2a parte'])}.avi",
+            ])
+            return f"{title_str} {it_tag}"
+        if sub == 2:
+            d = rng.choice(DIRECTORS)
+            if rng.random() < 0.5:
+                ddot = d.replace(" ", ".")
+                tdot = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(title_str)).strip(".")
+                ed_p = f".({ed.replace(' ', '.')})" if ed else ""
+                return f"({ddot}).({yr_s}).{tdot}{ed_p}.(V.O.S.E.).BDrip.1080p.HEVC.10b-AC3.mkv"
+            return f"{d} - {title_str} ({yr_s}) Spanish-English-Subs BDRip-1080p-AVC-AC3.mkv"
+        if sub == 3:
+            return f"{yr_s} - {title_str} {rng.choice(['- ita.avi', 'Bdrip Dvxa (1080P x264)(Dual Español Ingles Sub).mkv', '1080p.mkv'])}"
+        if sub == 4:
+            genre = rng.choice(["Comedia-Fantasia", "Accion-SciFi", "Drama-Thriller", "Terror"])
+            return f"{title_str} ({yr_s} {genre}){ext or '.mkv'}"
+        num = rng.randint(1, 65)
+        tdot = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(title_str)).strip(".")
+        return f"{num:02d}.{tdot}.{yr_s}.ITA-ENG.BDRip.720p.x264-kaspy.mkv"
+    if r_style < 0.52:  # dotted scene style (with optional edition right after title!)
         dots = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(title_str)).strip(".")
         ed_dot = f".{re.sub(r'[^A-Za-z0-9]+', '.', ed).strip('.')}" if ed else ""
         yr = f".{year}" if (year and rng.random() < 0.85) else ""
-        q = rng.choice(["1080p.BluRay.x264", "2160p.UHD.BluRay.x265", "720p.WEB-DL.H264", "1080p.WEBRip.x265", "4K.HDR.2160p.x265"])
-        lang = rng.choice(["", ".SPANISH", ".LATINO", ".MULTI", ".KOREAN", ".JAPANESE", ".FRENCH", ".ITALIAN", ".ITA.ENG"])
+        q = rng.choice(["1080p.BluRay.x264", "2160p.UHD.BluRay.x265", "720p.WEB-DL.H264", "1080p.WEBRip.x265", "4K.HDR.2160p.x265", "1080p.BluRay.x264-GECKOS"])
+        lang = rng.choice(["", ".SPANISH", ".LATINO", ".MULTI", ".KOREAN", ".JAPANESE", ".FRENCH", ".TRUEFRENCH", ".ITALIAN", ".ITA.ENG"])
         if rng.random() < 0.5:
-            return f"{dots}{ed_dot}{yr}{lang}.{q}{ext or '.mkv'}"
-        return f"{dots}{ed_dot}{yr}.{q}{lang}{ext or '.mkv'}"
+            return f"{dots}{ed_dot}{yr}{lang}.{q}{ext}"
+        return f"{dots}{ed_dot}{yr}.{q}{lang}{ext}"
     ed_sp = f" {ed}" if ed else ""
     yr = f" ({year})" if (year and rng.random() < 0.72) else (f" {year}" if (year and rng.random() < 0.5) else "")
     q = rng.choice(QUAL_TAGS)
@@ -505,7 +571,7 @@ def render_movie_release(title_str, year, rng, fake=False):
 
 def render_series_release(title_str, s, e, year, rng, fake=False):
     ext = rng.choice(FAKE_EXTS) if fake else rng.choice(VIDEO_EXTS)
-    style = rng.randrange(8)
+    style = rng.randrange(11)
     # Series filenames often carry the season's air year (premiere + s - 1 .. +4 for s >= 2)
     if year and s >= 2 and rng.random() < 0.55:
         air_yr = min(2025, year + s - 1 + rng.randint(0, 4))
@@ -524,12 +590,11 @@ def render_series_release(title_str, s, e, year, rng, fake=False):
             dash = ".-." if rng.random() < 0.55 else "."
             x_char = "X" if rng.random() < 0.25 else "x"
             if rng.random() < 0.25 and air_yr:
-                # Multi-ep with air year AFTER episode title (like Futurama.5x09-12.Ep.(2008)...)
                 return f"{dots}.{s}{x_char}{e:02d}-{e+2:02d}.{ep_t}.({air_yr}).(Spanish.English.Subs).BDRip.1080p.x264-AC3.by.uploader{ext or '.mkv'}"
             return f"{dots}{dyr}.{s}{x_char}{e:02d}{dash}{ep_t}.(Spanish.English.Subs).WEB-DL.1080p.x264-EAC3.by.uploader{ext or '.mkv'}"
         ep_t = f".{rng.choice(EP_NAMES_EN).replace(' ', '.')}" if rng.random() < 0.3 else ""
-        res = rng.choice(["1080p.WEB-DL.x264", "720p.WEB.h264", "2160p.AMZN.WEB-DL", "1080p.BluRay.x265"])
-        return f"{dots}{'.' + str(air_yr) if (air_yr and rng.random() < 0.2) else ''}.S{s:02d}E{e:02d}{ep_t}.{res}{ext or '.mkv'}"
+        res = rng.choice(["1080p.WEB-DL.x264", "720p.WEB.h264", "2160p.AMZN.WEB-DL", "1080p.BluRay.x265", "720p.DSNP.WEB-DL.MULTi.DDP5.1.H.264-GRP"])
+        return f"{dots}{'.' + str(air_yr) if (air_yr and rng.random() < 0.2) else ''}.S{s:02d}E{e:02d}{ep_t}.{res}{ext}"
     elif style == 1:  # Spanish/English NxNN + optional episode title (with or without dash)
         if rng.random() < 0.55:
             ep_name = rng.choice(EP_NAMES_ES if rng.random() < 0.6 else EP_NAMES_EN)
@@ -550,6 +615,24 @@ def render_series_release(title_str, s, e, year, rng, fake=False):
         return f"{title_str} {pack} {q}{lang}".strip()
     elif style == 6:  # Bare S*100+E
         return f"{title_str} {s}{e:02d} {q}{lang}{ext}".strip()
+    elif style == 7:  # Episode-first order ("1x01 Title @Serietvfilms.mkv", "S01E01-Title-EpName.mkv")
+        ep_name = rng.choice(EP_NAMES_EN)
+        if rng.random() < 0.5:
+            return f"{s}x{e:02d} {title_str} @Serietvfilms{ext or '.mkv'}"
+        return f"S{s:02d}E{e:02d}-{title_str}-{ep_name}{ext or '.mkv'}"
+    elif style == 8:  # Studio/brand-prefixed series ("Marvel's Loki - s1e01 ...", "HBO's ...")
+        studio = rng.choice(STUDIO_PREFIXES)
+        ep_name = rng.choice(EP_NAMES_EN)
+        if studio.endswith("."):
+            dots = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(title_str)).strip(".")
+            return f"{studio}{dots}.S{s:02d}E{e:02d}.{ep_name.replace(' ', '.')}.WEBRip.x264-GRP.mkv"
+        return f"{studio}{title_str} - s{s}e{e:02d} {ep_name}{ext or '.mkv'}"
+    elif style == 9:  # Underscore / Italian REPACK / 1X1 style
+        u = re.sub(r"\s+", "_", title_str)
+        if rng.random() < 0.5:
+            return f"{u}-S{s:02d}E{e:02d}{ext or '.mp4'}"
+        dots = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(title_str)).strip(".")
+        return f"{dots}.{s}x{e:02d}({air_yr or 2024})Pilota.ITA.REPACK.AMZN.WEB-DLRip.x264-UBi.mkv"
     else:  # Multi-ep or absolute
         if rng.random() < 0.5:
             return f"{title_str} - {s}x{e:02d}-{e+1:02d} {rng.choice(EP_NAMES_ES)} {q}{lang}{ext}".strip()
@@ -558,7 +641,7 @@ def render_series_release(title_str, s, e, year, rng, fake=False):
 
 def load_blocked_titles():
     blocked = set()
-    for fname in ("cases.json", "holdout.json", "eval_extended.json", "eval_1000.json"):
+    for fname in ("cases.json", "holdout.json", "eval_extended.json", "eval_1000.json", "eval_torznab_live.json"):
         p = TITLES_DIR / fname
         if p.exists():
             for row in json.loads(p.read_text(encoding="utf-8")):
@@ -566,6 +649,27 @@ def load_blocked_titles():
                 for a in row["q"].get("aka") or []:
                     blocked.add(norm_key(a))
     return blocked
+
+
+def maybe_corrupt_q(q: dict, rng: random.Random) -> dict:
+    """Simulate real Radarr/Sonarr queries where Spanish AKAs are missing or replaced by foreign AKAs."""
+    r = rng.random()
+    if r < 0.78:
+        return q
+    q2 = dict(q)
+    if r < 0.90:
+        q2["aka"] = []
+    else:
+        q2["aka"] = rng.sample(NOISY_FOREIGN_AKAS, 3)
+    return q2
+
+
+def add_row(rows: list, entity: str, q: dict, rel: str, same_title: bool, rng: random.Random, pair_prefix_prob: float = 0.28):
+    q_use = maybe_corrupt_q(q, rng)
+    rows.append({"entity": entity, "q": q_use, "release": rel, "same_title": same_title})
+    if rng.random() < pair_prefix_prob and not rel.startswith("["):
+        pref = rng.choice(TORZNAB_PREFIXES)
+        rows.append({"entity": entity, "q": q_use, "release": f"{pref}{rel}", "same_title": same_title})
 
 
 def build_examples(catalog, is_series, rng, curated_map, other_titles):
@@ -577,25 +681,25 @@ def build_examples(catalog, is_series, rng, curated_map, other_titles):
         if is_series:
             q["season"], q["episode"] = s, e
         all_names = [title] + akas
+        ent = f"{q['type']}:{title}:{year}"
 
-        # --- Positives (12 per entity) ---
-        for _ in range(12):
+        # --- Positives (14 per entity) ---
+        for _ in range(14):
             chosen = rng.choice(all_names)
-            if len(all_names) >= 2 and rng.random() < 0.25:
+            if len(all_names) >= 2 and rng.random() < 0.30:
                 a, b = rng.sample(all_names, 2)
                 base = f"{mangle_title(a, rng)} ({mangle_title(b, rng)})"
             else:
                 base = mangle_title(chosen, rng)
-            is_fake = rng.random() < 0.06  # same_title is STILL true for fake ext!
+            is_fake = rng.random() < 0.05  # same_title is STILL true for fake ext!
             if is_series:
-                # Sometimes wrong episode on SAME show -> same_title is STILL true!
                 es = e if rng.random() < 0.8 else max(1, e + rng.choice([-2, -1, 1, 2]))
                 rel = render_series_release(base, s, es, year, rng, fake=is_fake)
             else:
                 rel = render_movie_release(base, year, rng, fake=is_fake)
-            rows.append({"entity": f"{q['type']}:{title}:{year}", "q": q, "release": rel, "same_title": True})
+            add_row(rows, ent, q, rel, True, rng)
 
-        # --- Hard Negatives (12 per entity) ---
+        # --- Hard Negatives ---
         negs_added = 0
         # 1) Curated hard negatives first
         for wrong_base, wrong_yr in curated_map.get(title, []):
@@ -603,7 +707,7 @@ def build_examples(catalog, is_series, rng, curated_map, other_titles):
                 rel = render_series_release(mangle_title(wrong_base, rng), s, e, None, rng)
             else:
                 rel = render_movie_release(mangle_title(wrong_base, rng), wrong_yr, rng)
-            rows.append({"entity": f"{q['type']}:{title}:{year}", "q": q, "release": rel, "same_title": False})
+            add_row(rows, ent, q, rel, False, rng)
             negs_added += 1
 
         # 1b) Reverse-part + sibling-number + bare Part-1 negatives for ANY numbered sequel (2, 3, 4, II, III, IV)
@@ -611,26 +715,27 @@ def build_examples(catalog, is_series, rng, curated_map, other_titles):
         if m_part and m_part.group(1).strip():
             root_t = m_part.group(1).strip()
             for alt_suf in (" - PARTE 1", " Part One", " Parte Uno", " 1", " 2", " 3", " 4", " II", " III"):
-                # Skip if the wanted title itself uses this same suffix
                 if title.lower().endswith(alt_suf.strip().lower()):
                     continue
                 if rng.random() < 0.65:
                     wyr = max(1970, min(2025, year + rng.choice([-6, -3, 3, 6]))) if rng.random() < 0.4 else None
                     rel = render_movie_release(f"{mangle_title(root_t, rng)}{alt_suf}", wyr, rng)
-                    rows.append({"entity": f"{q['type']}:{title}:{year}", "q": q, "release": rel, "same_title": False})
+                    add_row(rows, ent, q, rel, False, rng)
                     negs_added += 1
-            # Bare unnumbered Part-1 filename (e.g., "Dune.avi", "Shrek.mkv")
             for bare_ext in (".avi", ".mkv"):
-                rows.append({"entity": f"{q['type']}:{title}:{year}", "q": q, "release": f"{mangle_title(root_t, rng)}{bare_ext}", "same_title": False})
+                add_row(rows, ent, q, f"{mangle_title(root_t, rng)}{bare_ext}", False, rng)
                 negs_added += 1
 
-        # 2) Programmatic hard negatives until 15 total
-        while negs_added < 15:
-            kind = rng.choice(["suffix", "suffix", "year_remake", "year_remake", "non_media", "prefix_word", "prefix_word", "word_swap", "wrong_type", "random_other"])
+        # 2) Programmatic hard negatives until 18 total (including live-discovered failure modes!)
+        while negs_added < 18:
+            kind = rng.choice([
+                "suffix", "suffix", "year_remake", "year_remake", "non_media",
+                "prefix_word", "prefix_word", "word_swap", "wrong_type", "random_other",
+                "sample_clip", "adult_spam", "group_collision", "crossover_short",
+            ])
             base_name = rng.choice(all_names)
             if kind == "suffix":
                 suf = rng.choice(EXTRA_SUFFIXES)
-                # Avoid accidentally matching if title already ends with suf
                 if base_name.lower().endswith(suf.lower()):
                     suf = "Resurrection"
                 wrong = f"{mangle_title(base_name, rng)} {suf}"
@@ -639,7 +744,6 @@ def build_examples(catalog, is_series, rng, curated_map, other_titles):
             elif kind == "year_remake":
                 wrong = mangle_title(base_name, rng)
                 if is_series:
-                    # Either earlier original (year - 4..35) OR later-year Season 1 reboot (year + 12..30 on 1xNN!)
                     if year <= 2012 and rng.random() < 0.45:
                         wyr = min(2025, year + rng.choice([12, 15, 20, 25, 27]))
                         rel = f"{wrong} ({wyr}) 1x{e:02d} {rng.choice(QUAL_TAGS)}{rng.choice(LANG_TAGS)}.mkv"
@@ -663,7 +767,6 @@ def build_examples(catalog, is_series, rng, curated_map, other_titles):
                     else:
                         continue
                 else:
-                    # Short title: add Spanish extra phrase ("Shine - El resplandor de un genio")
                     wrong = f"{mangle_title(base_name, rng)} {rng.choice(['de un genio', 'del mal', 'en la oscuridad', 'de la noche'])}"
                     rel = render_series_release(wrong, s, e, None, rng) if is_series else render_movie_release(wrong, None, rng)
             elif kind == "non_media":
@@ -671,12 +774,48 @@ def build_examples(catalog, is_series, rng, curated_map, other_titles):
                 wrong = f"{mangle_title(base_name, rng)} {suf}"
                 is_game = "PS5" in suf or "PC Game" in suf
                 rel = render_movie_release(wrong, year + rng.randint(0, 5) if not is_game else None, rng, fake=is_game)
+            elif kind == "sample_clip":
+                tdot = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(base_name)).strip(".")
+                choice = rng.randrange(4)
+                if choice == 0:
+                    rel = f"{tdot.lower()}.{year}.2160p.uhd.bluray.x265-depth.sample.mkv"
+                elif choice == 1:
+                    rel = f"{mangle_title(base_name, rng)} ({year}) Official Trailer #1 Sci Fi Thriller.mkv"
+                elif choice == 2:
+                    rel = f"{mangle_title(base_name, rng)} ({year}) Monologo finale.mp4"
+                else:
+                    rel = f"{mangle_title(base_name, rng)} - Diary - {year} - Short 25 min - BDRip_576P.AC3.mkv"
+            elif kind == "adult_spam":
+                w1 = base_name.split()[0]
+                mm = rng.randint(1, 12)
+                dd = rng.randint(1, 28)
+                choice = rng.randrange(3)
+                if choice == 0:
+                    rel = f"{w1} Rous (aka {w1} Reyes) - LoveStudio - Wild Night - {dd:02d}.{mm:02d}.{year}.mp4"
+                elif choice == 1:
+                    rel = f"[MYLF] - StudioClub - {year}.{mm:02d}.{dd:02d} - {w1}'s Debut - Performer One, {w1} Feels ({dd:02d}.{mm:02d}.{year}).mp4"
+                else:
+                    rel = f"[Onlyfans] {w1.lower()}vip, user_{w1.lower()} - Private Clip XXX ({year}-{mm:02d}-{dd:02d}).mp4"
+            elif kind == "group_collision":
+                ot, oyr = rng.choice(other_titles)
+                if norm_key(ot) == norm_key(title):
+                    continue
+                grp_tag = re.sub(r"[^A-Za-z0-9]+", "", strip_accents(title))[:16]
+                odot = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(ot)).strip(".")
+                if is_series:
+                    rel = f"{odot}.1x01.Episodio.1.ITA.WEBRIP.x264-{grp_tag}.mkv"
+                else:
+                    rel = f"{odot}.{oyr}.1080p.WEBRip.x264-{grp_tag}.mkv"
+            elif kind == "crossover_short":
+                if is_series:
+                    rel = f"The Good, the Bart, and the {base_name} {year} 1x01 (1080p H265) - Crossover (V.O.S. Spa-Eng).mkv"
+                else:
+                    rel = f"Et Dieu crea {base_name} (Fr.{year})_Fr5.{year}-04-28_clo2.mkv"
             elif kind == "prefix_word":
                 pre = rng.choice([
                     "Fear", "Fear the", "Fear the", "Tales of", "Tales of the", "Young", "Little", "New", "Super",
                     "El Mundo de", "El Laboratorio de", "La Leyenda de", "Return of", "Beyond",
                 ])
-                # Strip leading "The " when prefixing "Fear the" etc.
                 bn_clean = re.sub(r"^the\s+", "", base_name, flags=re.I) if pre.lower().endswith("the") else base_name
                 wrong = f"{pre} {mangle_title(bn_clean, rng)}"
                 rel = render_series_release(wrong, s, e, None, rng) if is_series else render_movie_release(wrong, None, rng)
@@ -690,9 +829,78 @@ def build_examples(catalog, is_series, rng, curated_map, other_titles):
                 if norm_key(ot) == norm_key(title):
                     continue
                 rel = render_series_release(mangle_title(ot, rng), s, e, oyr, rng) if is_series else render_movie_release(mangle_title(ot, rng), oyr, rng)
-            rows.append({"entity": f"{q['type']}:{title}:{year}", "q": q, "release": rel, "same_title": False})
+            add_row(rows, ent, q, rel, False, rng)
             negs_added += 1
     return rows
+
+
+def load_live_torznab_train(blocked: set[str], rng: random.Random) -> list[dict]:
+    """Load balanced, diverse real Radarr/Sonarr live Torznab training examples (strictly zero-leakage)."""
+    p = TITLES_DIR / "local_data" / "live_torznab_train.json"
+    if not p.exists():
+        return []
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    by_ent_pos: dict[str, list[dict]] = {}
+    by_ent_neg: dict[str, list[dict]] = {}
+    for r in raw:
+        q = r["q"]
+        if norm_key(q["title"]) in blocked or any(norm_key(a) in blocked for a in (q.get("aka") or [])):
+            continue
+        if r["same_title"]:
+            by_ent_pos.setdefault(r["entity"], []).append(r)
+        else:
+            by_ent_neg.setdefault(r["entity"], []).append(r)
+
+    out = []
+    all_pos_entries = [(ent, rs) for ent, rs in by_ent_pos.items() if rs]
+    for ent, pos_list in all_pos_entries:
+        # Prioritize diverse prefixes ([kad ...], [torrent ...], [usenet ...], non-English, etc.) up to 16 per entity
+        prefixed = [r for r in pos_list if r["release"].startswith("[")]
+        unprefixed = [r for r in pos_list if not r["release"].startswith("[")]
+        rng.shuffle(prefixed)
+        rng.shuffle(unprefixed)
+        chosen_pos = prefixed[:9] + unprefixed[:7]
+        if len(chosen_pos) < 16:
+            rest = [r for r in pos_list if r not in chosen_pos]
+            rng.shuffle(rest)
+            chosen_pos += rest[: 16 - len(chosen_pos)]
+        q_ent = chosen_pos[0]["q"]
+
+        for r in chosen_pos:
+            rel = r["release"]
+            out.append({"entity": ent, "q": maybe_corrupt_q(q_ent, rng), "release": rel, "same_title": True})
+            if rel.startswith("[") and "] " in rel and rng.random() < 0.5:
+                out.append({"entity": ent, "q": q_ent, "release": rel.split("] ", 1)[1].strip(), "same_title": True})
+            elif not rel.startswith("[") and rng.random() < 0.5:
+                out.append({"entity": ent, "q": q_ent, "release": f"{rng.choice(TORZNAB_PREFIXES[:6])}{rel}", "same_title": True})
+
+        # Keep ALL real live hard negatives for this entity (2x + prefixed pair)
+        neg_cnt = 0
+        for r in by_ent_neg.get(ent, []):
+            rel = r["release"]
+            for _ in range(2):
+                out.append({"entity": ent, "q": q_ent, "release": rel, "same_title": False})
+                neg_cnt += 1
+            if not rel.startswith("["):
+                out.append({"entity": ent, "q": q_ent, "release": f"{rng.choice(TORZNAB_PREFIXES[:6])}{rel}", "same_title": False})
+                neg_cnt += 1
+
+        # Add cross-entity hard negatives from OTHER live entities (especially same-franchise siblings like Deadpool vs Deadpool 2!)
+        same_type_others = [(o_ent, o_rs) for o_ent, o_rs in all_pos_entries if o_ent != ent and o_rs[0]["q"]["type"] == q_ent["type"]]
+        # Prioritize entities sharing a word (e.g. Deadpool / Fullmetal Alchemist / Adventure Time / Star Wars)
+        ent_words = set(norm_key(q_ent["title"]).split()) - {"the", "of", "and", "in", "to", "a"}
+        siblings = [x for x in same_type_others if ent_words & set(norm_key(x[1][0]["q"]["title"]).split())]
+        for _, sib_rs in siblings:
+            for r_sib in rng.sample(sib_rs, min(6, len(sib_rs))):
+                out.append({"entity": ent, "q": q_ent, "release": r_sib["release"], "same_title": False})
+                neg_cnt += 1
+        while neg_cnt < max(18, len(chosen_pos)):
+            _, o_rs = rng.choice(same_type_others)
+            r_o = rng.choice(o_rs)
+            out.append({"entity": ent, "q": q_ent, "release": r_o["release"], "same_title": False})
+            neg_cnt += 1
+
+    return out
 
 
 def main():
@@ -710,6 +918,10 @@ def main():
     all_other = [(m[0], m[1]) for m in clean_movies] + [(s[0], s[1]) for s in clean_series]
     rows = build_examples(clean_movies, False, rng, curated_map, all_other)
     rows += build_examples(clean_series, True, rng, curated_map, all_other)
+
+    live_rows = load_live_torznab_train(blocked, rng)
+    print(f"Added live Radarr/Sonarr Torznab training examples: {len(live_rows)} (pos={sum(r['same_title'] for r in live_rows)}, neg={sum(not r['same_title'] for r in live_rows)})")
+    rows += live_rows
 
     # Strict entity-grouped 88% train / 12% val split
     entities = sorted({r["entity"] for r in rows})

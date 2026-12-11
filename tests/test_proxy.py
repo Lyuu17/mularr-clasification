@@ -186,7 +186,7 @@ def test_proxy_shadow_mode_does_not_alter_xml(tmp_path):
 
 def test_proxy_with_real_onnx_model_if_present(tmp_path):
     model_dir = next(
-        (MODELS_DIR / n for n in ("mmbert-ft-v6", "mmbert-ft-v5", "mmbert-ft-v4") if (MODELS_DIR / n / "model_int8.onnx").exists()),
+        (MODELS_DIR / n for n in ("mmbert-ft-v8", "mmbert-ft-v6", "mmbert-ft-v5", "mmbert-ft-v4") if (MODELS_DIR / n / "model_int8.onnx").exists()),
         None,
     )
     if model_dir is None:

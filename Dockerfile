@@ -3,7 +3,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     OMP_NUM_THREADS=4 \
-    MODEL_DIR=/models/mmbert-ft-v6 \
+    MODEL_DIR=/models/mmbert-ft-v8 \
     CACHE_DB=/data/decisions.db
 
 WORKDIR /app
@@ -14,7 +14,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN useradd -r -u 1000 appuser && mkdir -p /data && chown appuser:appuser /data
 
 COPY --chown=appuser:appuser src/parse.py src/classifier.py src/cache.py src/arr_lookup.py src/app.py ./
-COPY --chown=appuser:appuser models/mmbert-ft-v6/ /models/mmbert-ft-v6/
+COPY --chown=appuser:appuser models/mmbert-ft-v8/ /models/mmbert-ft-v8/
+RUN ln -s /models/mmbert-ft-v8 /models/mmbert-ft-v6
 USER appuser
 
 EXPOSE 8945

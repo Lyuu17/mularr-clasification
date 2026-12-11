@@ -20,7 +20,7 @@ class OnnxTitleClassifier:
         self.meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
         self.threshold = float(threshold) if threshold is not None else float(self.meta.get("threshold", 0.60))
         self.max_length = int(self.meta.get("max_length", 160))
-        self.model_name = p.name
+        self.model_name = p.resolve().name
 
         onnx_file = next(
             (cand for cand in (p / "model_int8.onnx", p / "model_quantized.onnx", p / "model.onnx") if cand.exists()),
