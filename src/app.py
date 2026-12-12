@@ -47,7 +47,7 @@ def create_app(
     cfg_upstream = (upstream_base or os.getenv("MULARR_URL", "http://mularr:8940")).rstrip("/")
     cfg_shadow = env_bool("SHADOW_MODE", True) if shadow_mode is None else shadow_mode
     cfg_fail_open = env_bool("FAIL_OPEN", True)
-    cfg_model_dir = os.getenv("MODEL_DIR", "/models/mmbert-ft-v12")
+    cfg_model_dir = os.getenv("MODEL_DIR", "/models/mmbert-mt-v15")
     cfg_threads = int(os.getenv("OMP_NUM_THREADS", os.getenv("CLASSIFIER_THREADS", "4")))
     cfg_threshold = float(os.getenv("CLASSIFIER_THRESHOLD", "0.55"))
     cfg_cache_db = os.getenv("CACHE_DB", "/data/decisions.db")
@@ -123,7 +123,7 @@ def create_app(
         wanted_label = f"{wanted['type']}:{wanted['title']}({wanted.get('year')})"
         if is_series and wanted.get("season") is not None:
             wanted_label += f" S{wanted['season']:02d}" + (f"E{wanted['episode']:02d}" if wanted.get("episode") is not None else "")
-        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f5"
+        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f6"
         query_str = clf_mod.format_query(wanted)
 
         results: list[dict | None] = [None] * len(items)
@@ -147,12 +147,17 @@ def create_app(
             to_score.append((idx, ckey, raw_title, parsed))
 
         if to_score:
-            probs = clf.score_many([(query_str, r) for _, _, r, _ in to_score])
-            for (idx, ckey, raw_title, parsed), prob in zip(to_score, probs):
+            pairs = [(query_str, r) for _, _, r, _ in to_score]
+            if hasattr(clf, "predict_many"):
+                preds = clf.predict_many(pairs)
+            else:
+                preds = [{"prob": p, "attrs": [], "ripper": None} for p in clf.score_many(pairs)]
+            for (idx, ckey, raw_title, parsed), pred in zip(to_score, preds):
+                prob = float(pred["prob"])
                 ok = prob >= clf.threshold
-                syn = title_parse.format_arr_title(wanted, parsed, raw_title) if ok else ""
+                syn = title_parse.format_arr_title(wanted, parsed, raw_title, model_meta=pred) if ok else ""
                 reason = "model_accept" if ok else "model_reject"
-                cache_rows.append((ckey, int(ok), float(prob), reason, syn, now_ts))
+                cache_rows.append((ckey, int(ok), prob, reason, syn, now_ts))
                 results[idx] = {"accepted": ok, "prob": prob, "reason": reason, "synthesized": syn, "cached": False, "raw": raw_title}
 
         dcache.put_many(cache_rows)

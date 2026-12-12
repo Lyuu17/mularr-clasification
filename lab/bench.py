@@ -18,11 +18,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import parse
 
-HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parent
-sys.path.insert(0, str(ROOT / "src"))
-import parse  # noqa: E402
+HERE = pathlib.Path(__file__).parent
 OLLAMA = "http://localhost:11434/api/chat"
 FIELDS = ["same_title", "season", "episode", "language", "resolution", "fake"]
 
@@ -313,6 +311,7 @@ class OnnxClassifier:
         self.max_length = int(self.meta.get("max_length", 160))
         self.entailment_idx = int(self.meta.get("entailment_idx", 0))
         self.contradiction_idx = int(self.meta.get("contradiction_idx", 2))
+        self.eos_token_id = int(self.meta.get("eos_token_id", 1))
 
         onnx_candidates = [
             model_path / "model_quantized.onnx",
@@ -354,6 +353,16 @@ class OnnxClassifier:
             }
             if "token_type_ids" in self.input_names:
                 feeds["token_type_ids"] = np.array([e.type_ids for e in encs], dtype=np.int64)
+            if "release_mask" in self.input_names:
+                rm = np.zeros_like(feeds["attention_mask"], dtype=np.float32)
+                for row_i, e in enumerate(encs):
+                    eos_pos = [k for k, tid in enumerate(e.ids) if tid == self.eos_token_id and e.attention_mask[k] == 1]
+                    if eos_pos:
+                        s0 = eos_pos[0] + 1
+                        s1 = eos_pos[1] if len(eos_pos) >= 2 else int(sum(e.attention_mask))
+                        if s0 < s1:
+                            rm[row_i, s0:s1] = 1.0
+                feeds["release_mask"] = rm
         else:
             enc = self.hf_tok(
                 [p[0] for p in pairs],

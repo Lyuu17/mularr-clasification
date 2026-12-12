@@ -186,12 +186,12 @@ def test_proxy_shadow_mode_does_not_alter_xml(tmp_path):
 
 def test_proxy_with_real_onnx_model_if_present(tmp_path):
     model_dir = next(
-        (MODELS_DIR / n for n in ("mmbert-ft-v12", "mmbert-ft-v8", "mmbert-ft-v6", "mmbert-ft-v5", "mmbert-ft-v4") if (MODELS_DIR / n / "model_int8.onnx").exists()),
+        (MODELS_DIR / n for n in ("mmbert-mt-v15", "mmbert-ft-v12", "mmbert-ft-v8", "mmbert-ft-v6") if (MODELS_DIR / n / "model_int8.onnx").exists()),
         None,
     )
     if model_dir is None:
         pytest.skip("No trained ONNX model present locally")
-    clf = clf_mod.OnnxTitleClassifier(model_dir, threads=4, threshold=0.60)
+    clf = clf_mod.OnnxTitleClassifier(model_dir, threads=4, threshold=0.55)
     dcache = cache_mod.DecisionCache(tmp_path / "real.db")
     meta = arr_lookup.ArrMetadataCache("http://radarr", "k1", "http://sonarr", "k2")
     app = proxy_app.create_app(
@@ -208,6 +208,26 @@ def test_proxy_with_real_onnx_model_if_present(tmp_path):
         items = ET.fromstring(r.content).findall("./channel/item")
         assert len(items) == 1
         assert items[0].findtext("title") == "Dune: Part Two (2024) 1080p BluRay SPANiSH"
+
+    if clf.is_multitask:
+        # Verify single-pass multi-task extraction of encoding, edition, audio, and ripper
+        preds = clf.predict_many([
+            (
+                clf_mod.format_query({"type": "movie", "title": "Deadpool 2", "year": 2018}),
+                "Deadpool.2.2018.UNRATED.ITA-ENG.BRRip.720p.x264-HD4ME.mkv",
+            ),
+            (
+                clf_mod.format_query({"type": "movie", "title": "Dune: Part Two", "year": 2024}),
+                "Dune.Part.Two.2024.IMAX.2160p.BluRay.DV.HDR10.10bit.AV1.DDP5.1.Atmos-RAV1NE.mkv",
+            ),
+        ])
+        assert preds[0]["prob"] >= 0.90
+        assert "codec:x264" in preds[0]["attrs"]
+        assert "ed:Unrated" in preds[0]["attrs"]
+        assert preds[0]["ripper"] == "HD4ME"
+        assert preds[1]["prob"] >= 0.90
+        assert {"codec:AV1", "ed:IMAX", "hdr:DV", "hdr:HDR10", "bit:10bit", "audio:DDP5.1", "audio:Atmos"}.issubset(set(preds[1]["attrs"]))
+        assert preds[1]["ripper"] == "RAV1NE"
 
 
 @pytest.mark.parametrize(

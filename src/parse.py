@@ -199,8 +199,74 @@ def _other_lang_arr_tag(release_name: str) -> str:
     return tags[0]
 
 
-def format_arr_title(q, parsed, release_name=""):
-    """Synthesize a clean Radarr/Sonarr-parseable Torznab <title> without altering disk filenames."""
+_EDITION_ORDER = (
+    ("ed:Extended", "Extended"),
+    ("ed:Unrated", "Unrated"),
+    ("ed:Directors Cut", "Directors Cut"),
+    ("ed:Final Cut", "Final Cut"),
+    ("ed:Theatrical", "Theatrical"),
+    ("ed:IMAX", "IMAX"),
+    ("ed:Remastered", "Remastered"),
+    ("ed:Uncut", "Uncut"),
+    ("ed:Open Matte", "Open Matte"),
+    ("ed:3D", "3D"),
+)
+_FLAG_ORDER = (
+    ("flag:Hybrid", "Hybrid"),
+    ("flag:PROPER", "PROPER"),
+    ("flag:REPACK", "REPACK"),
+)
+_SVC_ORDER = (
+    ("svc:AMZN", "AMZN"),
+    ("svc:NF", "NF"),
+    ("svc:DSNP", "DSNP"),
+    ("svc:HMAX", "HMAX"),
+    ("svc:ATVP", "ATVP"),
+    ("svc:PMTP", "PMTP"),
+    ("svc:HULU", "HULU"),
+    ("svc:MA", "MA"),
+)
+_VIDEO_ORDER = (
+    ("codec:AV1", "AV1"),
+    ("codec:x265", "x265"),
+    ("codec:H.265", "H.265"),
+    ("codec:x264", "x264"),
+    ("codec:H.264", "H.264"),
+    ("codec:XviD", "XviD"),
+    ("codec:DivX", "DivX"),
+    ("codec:VP9", "VP9"),
+)
+_AUDIO_ORDER = (
+    ("audio:TrueHD", "TrueHD"),
+    ("audio:DTS-HD MA", "DTS-HD MA"),
+    ("audio:DTS", "DTS"),
+    ("audio:DDP5.1", "DDP5.1"),
+    ("audio:EAC3", "EAC3"),
+    ("audio:AC3", "AC3"),
+    ("audio:AAC", "AAC"),
+    ("audio:Opus", "Opus"),
+    ("audio:FLAC", "FLAC"),
+    ("audio:MP3", "MP3"),
+)
+_TRACKER_ORDER = (
+    ("trk:HispaShare", "HispaShare"),
+    ("trk:Hispamula", "Hispamula"),
+    ("trk:GrupoTS", "GrupoTS"),
+    ("trk:GrupoHDS", "GrupoHDS"),
+    ("trk:TusSeries", "TusSeries"),
+    ("trk:HD-Spain", "HD-Spain"),
+)
+
+
+def format_arr_title(q, parsed, release_name="", model_meta=None):
+    """Synthesize a clean Radarr/Sonarr-parseable Torznab <title> without altering disk filenames.
+
+    When `model_meta` is supplied (from multi-task ONNX Heads 2 & 3), includes model-predicted
+    editions/flags, streaming service, HDR/10bit, video & audio encoding, Spanish tracker, and -Ripper.
+    """
+    attrs = set((model_meta or {}).get("attrs") or [])
+    ripper = (model_meta or {}).get("ripper") or None
+
     parts = [q["title"]]
     if q.get("year") and f"({q['year']})" not in q["title"]:
         parts.append(f"({q['year']})")
@@ -212,16 +278,85 @@ def format_arr_title(q, parsed, release_name=""):
             parts.append(f"S{s:02d}")
         elif e is not None:
             parts.append(f"E{e:03d}")
+
+    # Editions & release flags (up to 2 editions so title remains concise)
+    ed_tags = [tag for key, tag in _EDITION_ORDER if key in attrs][:2]
+    parts.extend(ed_tags)
+    for key, tag in _FLAG_ORDER:
+        if key in attrs:
+            parts.append(tag)
+
     res = parsed.get("resolution")
     if res and res != "unknown":
         parts.append("480p" if res == "sd" else res)
+
     src = source(release_name) if release_name else ""
+    if src in ("WEB-DL", "WEBRip", ""):
+        svc = next((tag for key, tag in _SVC_ORDER if key in attrs), "")
+        if svc:
+            parts.append(svc)
     if src:
         parts.append(src)
+
+    # Dynamic range & bit depth
+    if "hdr:DV" in attrs:
+        parts.append("DV")
+    for hdr_key, hdr_tag in (("hdr:HDR10+", "HDR10+"), ("hdr:HDR10", "HDR10"), ("hdr:HDR", "HDR")):
+        if hdr_key in attrs:
+            parts.append(hdr_tag)
+            break
+    if "bit:10bit" in attrs:
+        parts.append("10bit")
+
+    # Video encoding (pick 1 canonical codec; emit HEVC only on BluRay Remux to avoid Radarr BR-DISK)
+    vcodec = next((tag for key, tag in _VIDEO_ORDER if key in attrs), "")
+    if vcodec == "H.265" and src == "BluRay Remux":
+        vcodec = "HEVC"
+    if vcodec:
+        parts.append(vcodec)
+
+    # Audio encoding (up to 2 primary codecs + Atmos, deduplicating overlapping families)
+    acodecs = []
+    for key, tag in _AUDIO_ORDER:
+        if key not in attrs:
+            continue
+        if key == "audio:EAC3" and "DDP5.1" in acodecs:
+            continue
+        if key == "audio:DTS" and "DTS-HD MA" in acodecs:
+            continue
+        acodecs.append(tag)
+        if len(acodecs) >= 2:
+            break
+    if "audio:Atmos" in attrs:
+        acodecs.append("Atmos")
+    parts.extend(acodecs)
+
     lang = parsed.get("language") or (language(release_name) if release_name else "unknown")
-    lang_tag = _other_lang_arr_tag(release_name) if (lang == "other" and release_name) else _LANG_ARR_TAG.get(lang, "")
+    if lang == "other" and release_name:
+        lang_tag = _other_lang_arr_tag(release_name)
+    elif lang == "dual" and release_name:
+        n_low = release_name.lower()
+        has_spa = bool(re.search(r"castellano|espa[nñ]ol|\bspanish\b|\bcast\b|\besp\b|\bspa\b|[\[\(]es[\]\)]", n_low))
+        other_tag = _other_lang_arr_tag(release_name) if not has_spa else ""
+        if other_tag:
+            lang_tag = other_tag if other_tag.startswith("MULTi ") else f"MULTi {other_tag}"
+        else:
+            lang_tag = _LANG_ARR_TAG["dual"]
+    else:
+        lang_tag = _LANG_ARR_TAG.get(lang, "")
     if lang_tag:
         parts.append(lang_tag)
+
+    # Spanish tracker & open-vocabulary ripper (-Group suffix for Radarr/Sonarr releaseGroup)
+    tracker = next((tag for key, tag in _TRACKER_ORDER if key in attrs), "")
+    if ripper:
+        if tracker and ripper.lower() != tracker.lower():
+            parts.append(f"{tracker}-{ripper}")
+        else:
+            parts[-1] = f"{parts[-1]}-{ripper}"
+    elif tracker:
+        parts[-1] = f"{parts[-1]}-{tracker}"
+
     return " ".join(parts)
 
 

@@ -170,3 +170,62 @@ def test_format_arr_title():
     q_inv = {"type": "series", "title": "INVINCIBLE (2021)", "year": 2021, "season": 1, "episode": 1}
     rel_inv = "Invincible.S01E01.1080p.WEB-DL.MULTi.mkv"
     assert parse.format_arr_title(q_inv, parse.parse(rel_inv, True, include_language=True), rel_inv) == "INVINCIBLE (2021) S01E01 1080p WEB-DL MULTi SPANiSH"
+
+    # Italian MULTI should NOT emit SPANiSH when Spanish isn't present
+    q_loki = {"type": "series", "title": "Loki", "year": 2021, "season": 1, "episode": 1}
+    rel_loki = "Loki.S01E01.Gloriosi.propositi.iTALIAN.MULTI.2160p.WEB.x265.10bit.HDR-MeM.mkv"
+    assert parse.format_arr_title(
+        q_loki,
+        parse.parse(rel_loki, True, include_language=True),
+        rel_loki,
+        model_meta={"attrs": ["codec:x265", "bit:10bit", "hdr:HDR"], "ripper": "MeM"},
+    ) == "Loki (2021) S01E01 2160p WEB-DL HDR 10bit x265 MULTi ITALiAN-MeM"
+
+
+def test_format_arr_title_with_multitask_encoding_and_ripper():
+    q_dp = {"type": "movie", "title": "Deadpool 2", "year": 2018}
+    rel1 = "Deadpool.2.2018.UNRATED.ITA-ENG.BRRip.720p.x264-HD4ME.mkv"
+    assert parse.format_arr_title(
+        q_dp,
+        parse.parse(rel1, False, include_language=True),
+        rel1,
+        model_meta={"attrs": ["codec:x264", "ed:Unrated"], "ripper": "HD4ME"},
+    ) == "Deadpool 2 (2018) Unrated 720p BluRay x264 MULTi ITALiAN ENGLiSH-HD4ME"
+
+    q_pb = {"type": "movie", "title": "Pan's Labyrinth", "year": 2006}
+    rel2 = "El.Laberinto.Del.Fauno.(PROPER).(2006).UHD.2160p.BDRip.DV.HDR10.HEVC.10b-AC3.By.Santos.(Hispamula).mkv"
+    # Non-Remux BluRay emits H.265 (not HEVC) so Radarr never classifies as BR-DISK
+    assert parse.format_arr_title(
+        q_pb,
+        parse.parse(rel2, False, include_language=True),
+        rel2,
+        model_meta={
+            "attrs": ["flag:PROPER", "hdr:DV", "hdr:HDR10", "bit:10bit", "codec:H.265", "audio:AC3", "trk:Hispamula"],
+            "ripper": "Santos",
+        },
+    ) == "Pan's Labyrinth (2006) PROPER 2160p BluRay DV HDR10 10bit H.265 AC3 ENGLiSH Hispamula-Santos"
+
+    rel3 = "Blade.Runner.1982.Final.Cut.2160p.BDRemux.DV.HDR.HEVC.TrueHD.Atmos-NAHOM.mkv"
+    q_br = {"type": "movie", "title": "Blade Runner", "year": 1982}
+    # Remux emits HEVC cleanly
+    assert parse.format_arr_title(
+        q_br,
+        parse.parse(rel3, False, include_language=True),
+        rel3,
+        model_meta={
+            "attrs": ["ed:Final Cut", "hdr:DV", "hdr:HDR", "codec:H.265", "audio:TrueHD", "audio:Atmos"],
+            "ripper": "NAHOM",
+        },
+    ) == "Blade Runner (1982) Final Cut 2160p BluRay Remux DV HDR HEVC TrueHD Atmos ENGLiSH-NAHOM"
+
+    q_s = {"type": "series", "title": "The Mandalorian", "year": 2019, "season": 1, "episode": 1}
+    rel4 = "The.Mandalorian.S01E01.1080p.DSNP.WEB-DL.DDP5.1.Atmos.AV1.Castellano.[GrupoTS].mkv"
+    assert parse.format_arr_title(
+        q_s,
+        parse.parse(rel4, True, include_language=True),
+        rel4,
+        model_meta={
+            "attrs": ["svc:DSNP", "codec:AV1", "audio:DDP5.1", "audio:EAC3", "audio:Atmos", "trk:GrupoTS"],
+            "ripper": None,
+        },
+    ) == "The Mandalorian (2019) S01E01 1080p DSNP WEB-DL AV1 DDP5.1 Atmos SPANiSH-GrupoTS"

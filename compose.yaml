@@ -11,7 +11,7 @@ services:
       RADARR_API_KEY: ${RADARR_API_KEY}
       SONARR_URL: ${SONARR_URL:-http://sonarr:8989}
       SONARR_API_KEY: ${SONARR_API_KEY}
-      MODEL_DIR: /models/mmbert-ft-v12
+      MODEL_DIR: /models/mmbert-mt-v15
       CLASSIFIER_THRESHOLD: ${CLASSIFIER_THRESHOLD:-0.55}
       CLASSIFIER_THREADS: ${CLASSIFIER_THREADS:-4}
       OMP_NUM_THREADS: ${CLASSIFIER_THREADS:-4}
@@ -20,7 +20,7 @@ services:
       CACHE_DB: /data/decisions.db
     volumes:
       - mularr_classifier_data:/data
-    mem_limit: 1g
+    mem_limit: 1536m
     cpus: "4.0"
     cpu_shares: 256
 
