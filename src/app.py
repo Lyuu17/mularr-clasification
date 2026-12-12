@@ -47,9 +47,9 @@ def create_app(
     cfg_upstream = (upstream_base or os.getenv("MULARR_URL", "http://mularr:8940")).rstrip("/")
     cfg_shadow = env_bool("SHADOW_MODE", True) if shadow_mode is None else shadow_mode
     cfg_fail_open = env_bool("FAIL_OPEN", True)
-    cfg_model_dir = os.getenv("MODEL_DIR", "/models/mmbert-ft-v8")
+    cfg_model_dir = os.getenv("MODEL_DIR", "/models/mmbert-ft-v12")
     cfg_threads = int(os.getenv("OMP_NUM_THREADS", os.getenv("CLASSIFIER_THREADS", "4")))
-    cfg_threshold = float(os.getenv("CLASSIFIER_THRESHOLD", "0.60"))
+    cfg_threshold = float(os.getenv("CLASSIFIER_THRESHOLD", "0.55"))
     cfg_cache_db = os.getenv("CACHE_DB", "/data/decisions.db")
     cfg_stop_after = int(os.getenv("STOP_PAGINATING_AFTER_ACCEPTED", "25"))
 
@@ -123,7 +123,7 @@ def create_app(
         wanted_label = f"{wanted['type']}:{wanted['title']}({wanted.get('year')})"
         if is_series and wanted.get("season") is not None:
             wanted_label += f" S{wanted['season']:02d}" + (f"E{wanted['episode']:02d}" if wanted.get("episode") is not None else "")
-        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f4"
+        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f5"
         query_str = clf_mod.format_query(wanted)
 
         results: list[dict | None] = [None] * len(items)

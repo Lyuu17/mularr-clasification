@@ -114,6 +114,10 @@ def test_source_regressions(name, expected):
         ("Star Wars (USA).gg", True),
         ("Tolkien - Isengard.epub_1", True),
         ("El juego del calamar 2x01.mp4@SynoEAStream", True),
+        ("Star.Wars.Complete.emulecollection", True),
+        ("Matrix.1999.Info.mht", True),
+        ("Amiga.Game.Disk1.adf", True),
+        ("Movie.2024.1080p.mkv.loaded", True),
     ],
 )
 def test_fake_extensions(name, is_fake):

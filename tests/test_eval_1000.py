@@ -58,6 +58,14 @@ def test_eval_1000_zero_leakage_vs_train(eval_1000):
     overlap = eval_titles & train_titles
     assert not overlap, f"Train/eval title leakage detected: {sorted(overlap)[:10]}"
 
+    live_path = TITLES_DIR / "eval_torznab_live.json"
+    if live_path.exists():
+        live_titles = set()
+        for c in json.loads(live_path.read_text(encoding="utf-8")):
+            live_titles.add(_norm(c["q"]["title"]))
+        live_overlap = live_titles & train_titles
+        assert not live_overlap, f"Train/live-eval leakage detected: {sorted(live_overlap)[:10]}"
+
 
 def test_eval_1000_parse_exact(eval_1000):
     for c in eval_1000:
@@ -68,7 +76,7 @@ def test_eval_1000_parse_exact(eval_1000):
 
 def test_eval_1000_winning_onnx_slo_gate(eval_1000):
     model_dir = next(
-        (MODELS_DIR / n for n in ("mmbert-ft-v8", "mmbert-ft-v6", "mmbert-ft-v5", "mmbert-ft-v4")
+        (MODELS_DIR / n for n in ("mmbert-ft-v12", "mmbert-ft-v8", "mmbert-ft-v6", "mmbert-ft-v5", "mmbert-ft-v4")
          if (MODELS_DIR / n / "model_int8.onnx").exists()),
         None,
     )
@@ -121,13 +129,17 @@ def test_eval_1000_winning_onnx_slo_gate(eval_1000):
 
 
 def test_eval_torznab_live_raw_prefix_invariance_slo_gate():
-    """Verify mmbert-ft-v8 passes >=98.5% on 934 unseen live Radarr+Sonarr Torznab items with ZERO prefix stripping."""
+    """Verify mmbert-ft-v12 (or v8) passes >=98.5% on 934 unseen live Radarr+Sonarr Torznab items with ZERO prefix stripping."""
     live_path = TITLES_DIR / "eval_torznab_live.json"
     if not live_path.exists():
         pytest.skip("eval_torznab_live.json not present")
-    model_dir = MODELS_DIR / "mmbert-ft-v8"
-    if not (model_dir / "model_int8.onnx").exists():
-        pytest.skip("mmbert-ft-v8 ONNX model not present locally")
+    model_dir = next(
+        (MODELS_DIR / n for n in ("mmbert-ft-v12", "mmbert-ft-v8")
+         if (MODELS_DIR / n / "model_int8.onnx").exists()),
+        None,
+    )
+    if model_dir is None:
+        pytest.skip("No live-tuned mmbert ONNX model present locally")
 
     cases = json.loads(live_path.read_text(encoding="utf-8"))
     clf = clf_mod.OnnxTitleClassifier(model_dir, threads=4, threshold=0.55)

@@ -14,10 +14,10 @@ FAKE_EXTS = {
     "epub", "mobi", "lit", "azw", "azw3", "kfx", "cbr", "cbz", "torrent",
     "srt", "ass", "ssa", "sub", "idx", "sup", "smi", "vsmeta", "mta", "m3u", "pls",
     "ini", "xml", "json", "sfv", "md5", "sha1", "par", "par2", "nzb", "log",
-    "dat", "cfg", "overlay",
+    "dat", "cfg", "overlay", "emulecollection", "mht", "loaded",
     # Retro/console ROMs
     "gg", "nes", "snes", "sfc", "gba", "gbc", "gb", "nds", "n64", "md",
-    "sms", "rom", "chd", "nsp", "xci", "cia", "vpk", "cso",
+    "sms", "rom", "chd", "nsp", "xci", "cia", "vpk", "cso", "adf",
 }
 CODEC_BITRATE_NUMS = {264, 265, 192, 256, 320, 384, 448, 512, 640, 768, 1536}
 
@@ -71,7 +71,7 @@ def fake(name):
         return True
     if re.search(r"\.(?:gif|jpe?g|png|webp)\.(?:v\d+|cache)\b|\.(?:epub|pdf|mobi|azw3?)_\d+$", s, re.I):
         return True
-    m = re.search(r"\.([a-z0-9]{2,7})$", s, re.I)
+    m = re.search(r"\.([a-z0-9]{2,16})$", s, re.I)
     if not m:
         return False
     ext = m[1].lower()

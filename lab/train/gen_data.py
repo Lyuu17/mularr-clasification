@@ -572,7 +572,7 @@ def render_movie_release(title_str, year, rng, fake=False):
 def render_series_release(title_str, s, e, year, rng, fake=False):
     ext = rng.choice(FAKE_EXTS) if fake else rng.choice(VIDEO_EXTS)
     style = rng.randrange(11)
-    # Series filenames often carry the season's air year (premiere + s - 1 .. +4 for s >= 2)
+    # Series filenames often carry the season's air year (premiere + s - 1 .. +4; never blur 10+ yr reboots!)
     if year and s >= 2 and rng.random() < 0.55:
         air_yr = min(2025, year + s - 1 + rng.randint(0, 4))
     else:
@@ -627,12 +627,17 @@ def render_series_release(title_str, s, e, year, rng, fake=False):
             dots = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(title_str)).strip(".")
             return f"{studio}{dots}.S{s:02d}E{e:02d}.{ep_name.replace(' ', '.')}.WEBRip.x264-GRP.mkv"
         return f"{studio}{title_str} - s{s}e{e:02d} {ep_name}{ext or '.mkv'}"
-    elif style == 9:  # Underscore / Italian REPACK / 1X1 style
-        u = re.sub(r"\s+", "_", title_str)
-        if rng.random() < 0.5:
+    elif style == 9:  # Underscore / Italian REPACK / Morpheus / HDitaly WEB-DLMux style
+        sub9 = rng.randrange(3)
+        if sub9 == 0:
+            u = re.sub(r"\s+", "_", title_str)
             return f"{u}-S{s:02d}E{e:02d}{ext or '.mp4'}"
         dots = re.sub(r"[^A-Za-z0-9]+", ".", strip_accents(title_str)).strip(".")
-        return f"{dots}.{s}x{e:02d}({air_yr or 2024})Pilota.ITA.REPACK.AMZN.WEB-DLRip.x264-UBi.mkv"
+        ep_t = rng.choice(EP_NAMES_EN).replace(" ", ".")
+        if sub9 == 1:
+            return f"{dots}.{s}x{e:02d}({air_yr or 2024})Pilota.ITA.REPACK.AMZN.WEB-DLRip.x264-UBi.mkv"
+        grp9 = rng.choice(["AMZN.WEB-DLMux.DD5.1.H.264-Morpheus", "WEBMux.DD5.1.x264-Morpheus", "Bluray.AC3.ITA.DTS.ENG.Subs.x264-HDitaly"])
+        return f"{dots}.{s}x{e:02d}.{ep_t}.ITA.ENG.1080p.{grp9}.mkv"
     else:  # Multi-ep or absolute
         if rng.random() < 0.5:
             return f"{title_str} - {s}x{e:02d}-{e+1:02d} {rng.choice(EP_NAMES_ES)} {q}{lang}{ext}".strip()
@@ -821,7 +826,13 @@ def build_examples(catalog, is_series, rng, curated_map, other_titles):
                 rel = render_series_release(wrong, s, e, None, rng) if is_series else render_movie_release(wrong, None, rng)
             elif kind == "wrong_type":
                 if is_series:
-                    rel = f"{mangle_title(base_name, rng)} La Pelicula ({min(2025, year + 4)}) [BluRay 1080p][Castellano].mkv"
+                    sub_wt = rng.randrange(3)
+                    if sub_wt == 0:
+                        rel = f"{mangle_title(base_name, rng)} La Pelicula ({min(2025, year + 4)}) [BluRay 1080p][Castellano].mkv"
+                    elif sub_wt == 1:
+                        rel = f"{mangle_title(base_name, rng)} - El hombre inmortal ({min(2026, year + 10)}) WEB-DL 1080p Dual.mkv"
+                    else:
+                        rel = f"{mangle_title(base_name, rng)}.Dietro.Le.Quinte.ITA.NF.DLMux.x264-WRM.mkv"
                 else:
                     rel = f"{mangle_title(base_name, rng)} La Serie 1x01 [WEB-DL 1080p][Castellano].mkv"
             else:
@@ -903,6 +914,48 @@ def load_live_torznab_train(blocked: set[str], rng: random.Random) -> list[dict]
     return out
 
 
+def load_live_10k_train(blocked: set[str], rng: random.Random) -> list[dict]:
+    """Load purified, capped 1:1 balanced examples from the 12,670-item external harvest + audited fixes."""
+    out = []
+    p_main = TITLES_DIR / "local_data" / "live_10k_train_pure.json"
+    if p_main.exists():
+        by_ent: dict[str, dict[str, list[dict]]] = {}
+        for r in json.loads(p_main.read_text(encoding="utf-8")):
+            q = r["q"]
+            if norm_key(q["title"]) in blocked or any(norm_key(a) in blocked for a in (q.get("aka") or [])):
+                continue
+            # Avoid Star Wars movie cross-episode negatives teaching a shortcut against Star Wars TV series
+            if norm_key(q["title"]) == "star wars" and not r["same_title"] and re.search(r"empire|imperio|tales|clon|s0?1e0?1|1x01", r["release"], re.I):
+                continue
+            grp = by_ent.setdefault(r["entity"], {"pos": [], "neg": []})
+            grp["pos" if r["same_title"] else "neg"].append(r)
+
+        for ent, grp in sorted(by_ent.items()):
+            rng.shuffle(grp["pos"])
+            rng.shuffle(grp["neg"])
+            # Cap at 12 pos + 14 neg per external entity so real live data augments (never drowns) synthetic hard negatives
+            for r in grp["pos"][:12] + grp["neg"][:14]:
+                q, rel, lbl = r["q"], r["release"], bool(r["same_title"])
+                out.append({"entity": ent, "q": maybe_corrupt_q(q, rng), "release": rel, "same_title": lbl})
+                if rng.random() < 0.30 and not rel.startswith("["):
+                    out.append({"entity": ent, "q": q, "release": f"{rng.choice(TORZNAB_PREFIXES[:6])}{rel}", "same_title": lbl})
+
+    p_aud = TITLES_DIR / "local_data" / "live_10k_audited.json"
+    if p_aud.exists():
+        for r in json.loads(p_aud.read_text(encoding="utf-8")):
+            q = r["q"]
+            if norm_key(q["title"]) in blocked or any(norm_key(a) in blocked for a in (q.get("aka") or [])):
+                continue
+            ent = r["entity"]
+            rel = r["release"]
+            lbl = bool(r["same_title"])
+            for _ in range(2):
+                out.append({"entity": ent, "q": maybe_corrupt_q(q, rng), "release": rel, "same_title": lbl})
+            if not rel.startswith("["):
+                out.append({"entity": ent, "q": q, "release": f"{rng.choice(TORZNAB_PREFIXES[:6])}{rel}", "same_title": lbl})
+    return out
+
+
 def main():
     rng = random.Random(20261211)
     blocked = load_blocked_titles()
@@ -922,6 +975,10 @@ def main():
     live_rows = load_live_torznab_train(blocked, rng)
     print(f"Added live Radarr/Sonarr Torznab training examples: {len(live_rows)} (pos={sum(r['same_title'] for r in live_rows)}, neg={sum(not r['same_title'] for r in live_rows)})")
     rows += live_rows
+
+    live10k_rows = load_live_10k_train(blocked, rng)
+    print(f"Added live 10k+ external Mularr training examples: {len(live10k_rows)} (pos={sum(r['same_title'] for r in live10k_rows)}, neg={sum(not r['same_title'] for r in live10k_rows)})")
+    rows += live10k_rows
 
     # Strict entity-grouped 88% train / 12% val split
     entities = sorted({r["entity"] for r in rows})

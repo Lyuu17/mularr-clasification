@@ -10,11 +10,11 @@ Evaluated on **4 CPU threads** against **2,104+ zero-leakage test cases** (`0%` 
 
 | Metric | Value |
 |---|---|
-| **`eval_1000.json`** (n=1,170 zero-leakage benchmark) | **99.7%** decision (`99.6%` prec / `99.6%` rec) |
-| **`eval_torznab_live.json`** (n=934 unseen live Radarr+Sonarr Torznab) | **99.0%** decision (`100.0%` prec / `98.7%` rec) |
+| **`eval_1000.json`** (n=1,170 zero-leakage benchmark) | **99.7%** decision (`100.0%` prec / `99.1%` rec, `0` FP) |
+| **`eval_torznab_live.json`** (n=934 unseen live Radarr+Sonarr Torznab) | **99.5%** decision (`100.0%` prec / `99.3%` rec, `0` FP) |
 | **Deterministic parser (`parse.py`)** | **100.0%** exact on season, episode, resolution, fake, language |
-| **CPU latency (4 threads)** | **18.7 ms/entry** on `eval_1000.json` (`p50 = 0 ms` via prefilter) |
-| **Memory footprint** | **~535 MB steady / 624 MB peak RSS** (pure `onnxruntime` + `tokenizers`) |
+| **CPU latency (4 threads)** | **11.7 ms/entry** on `eval_1000.json` (`p50 = 0 ms` via prefilter) |
+| **Memory footprint** | **~535–607 MB steady / 624 MB peak RSS** (pure `onnxruntime` + `tokenizers`) |
 
 ## Architecture
 
@@ -26,7 +26,7 @@ Evaluated on **4 CPU threads** against **2,104+ zero-leakage test cases** (`0%` 
 
 ## Quick Start (Docker / Dockge)
 
-The prebuilt `ghcr.io/lyuu17/mularr-clasification:latest` image already bundles the `mmbert-ft-v8` INT8 ONNX model (~342 MiB compressed, ~535 MB steady RAM):
+The prebuilt `ghcr.io/lyuu17/mularr-clasification:latest` image already bundles the `mmbert-ft-v12` INT8 ONNX model (~342 MiB compressed, ~600 MB steady RAM):
 
 1. Paste [compose.yaml](compose.yaml) into Dockge (or copy `.env.example` to `.env`) and fill in `MULARR_URL`, `RADARR_URL`, `RADARR_API_KEY`, `SONARR_URL`, `SONARR_API_KEY`.
 2. Deploy (`SHADOW_MODE=true` is enabled by default so you can inspect decisions before filtering live):
@@ -46,10 +46,10 @@ The prebuilt `ghcr.io/lyuu17/mularr-clasification:latest` image already bundles 
 pytest tests/ -v
 ```
 
-Includes 73 automated tests:
-- `tests/test_parse.py`: 66 parser & prefilter unit/regression tests
-- `tests/test_proxy.py`: 3 FastAPI Torznab proxy integration tests (live mode, shadow mode, real ONNX model)
-- `tests/test_eval_1000.py`: 4 automated 1,170-entry zero-leakage & SLO gate tests
+Includes 85 automated tests:
+- `tests/test_parse.py`: 71 parser & prefilter unit/regression tests
+- `tests/test_proxy.py`: 9 FastAPI Torznab proxy integration tests (live mode, shadow mode, generic `t=search`, real ONNX model)
+- `tests/test_eval_1000.py`: 5 automated zero-leakage & SLO gate tests (`eval_1000.json` + `eval_torznab_live.json` raw prefix invariance)
 
 ## Training / Rebuilding the INT8 ONNX Model
 
@@ -63,9 +63,9 @@ python lab/train/gen_data.py
 # 2. Fine-tune jhu-clsp/mmBERT-base and export dynamic INT8 ONNX (~309 MB)
 python lab/train/train_encoder.py \
   --base jhu-clsp/mmBERT-base \
-  --out models/mmbert-ft-v6 \
-  --epochs 3 --batch-size 16 --lr 2.5e-5 --fp-weight 1.6 --target-precision 0.99
+  --out models/mmbert-ft-v12 \
+  --epochs 3 --batch-size 16 --lr 1.8e-5 --fp-weight 1.65 --target-precision 0.99
 
 # 3. Benchmark on 4 CPU threads
-python lab/bench.py --onnx models/mmbert-ft-v6 --threshold 0.55 --cases eval_1000.json --prefilter --threads 4 --onnx-batch 16
+python lab/bench.py --onnx models/mmbert-ft-v12 --threshold 0.55 --cases eval_1000.json --prefilter --threads 4 --onnx-batch 8
 ```
