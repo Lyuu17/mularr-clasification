@@ -93,7 +93,7 @@ def language(name):
         return "latino"
     if cast:
         return "castellano"
-    if re.search(r"\b(korean|japanese|french|truefrench|vff|vfq|german|deutsch|italian|alem[aá]n|franc[eé]s|italiano|japon[eé]s|catal[aà]n?|coreano|ruso|chino|portugu[eé]s|ita|fre|fra|ger|deu|jpn|kor|rus|pol|cat)\b", n):
+    if re.search(r"\b(korean|japanese|french|truefrench|vff|vfq|vf2|vfi|german|deutsch|italian|alem[aá]n|franc[eé]s|italiano|japon[eé]s|catal[aà]n?|coreano|ruso|chino|portugu[eé]s|ita|fre|fra|ger|deu|jpn|kor|rus|pol|cat)\b", n):
         return "other"
     s = name.strip()
     if " " not in s and s.count(".") >= 2:
@@ -105,7 +105,7 @@ def source(name):
     n = name.lower()
     for rx, tag in (
         (r"webrip", "WEBRip"),
-        (r"web-?dl|\bweb\b", "WEB-DL"),
+        (r"web-?dl(?:mux)?|web-?mux|\bdlmux\b|\bnfmux\b|\bweb\b", "WEB-DL"),
         (r"bdremux|\bremux\b", "BluRay Remux"),
         (r"blu-?ray|bdrip|brrip|microhd", "BluRay"),
         (r"hdtv", "HDTV"),
@@ -174,7 +174,7 @@ _LANG_ARR_TAG = {
 
 _OTHER_LANG_ARR_TAGS = (
     (r"\b(?:italian|italiano|ita)\b", "ITALiAN"),
-    (r"\b(?:french|franc[eé]s|truefrench|vff|vfq|fre|fra)\b", "FRENCH"),
+    (r"\b(?:french|franc[eé]s|truefrench|vff|vfq|vf2|vfi|fre|fra)\b", "FRENCH"),
     (r"\b(?:german|alem[aá]n|deutsch|ger|deu)\b", "GERMAN"),
     (r"\b(?:russian|ruso|rus)\b", "RUSSiAN"),
     (r"\b(?:portuguese|portugu[eé]s|pt-?br)\b", "PORTUGUESE"),
@@ -332,7 +332,9 @@ def format_arr_title(q, parsed, release_name="", model_meta=None):
     parts.extend(acodecs)
 
     lang = parsed.get("language") or (language(release_name) if release_name else "unknown")
-    if lang == "other" and release_name:
+    if release_name and re.search(r"\b(?:subs?|subt[ií]tulos?)[\s._-]*integrad[oa]s?\b", release_name, re.I) and not re.search(r"\bcastellano\b", release_name, re.I):
+        lang_tag = "VOSE"
+    elif lang == "other" and release_name:
         lang_tag = _other_lang_arr_tag(release_name)
     elif lang == "dual" and release_name:
         n_low = release_name.lower()

@@ -123,7 +123,7 @@ def create_app(
         wanted_label = f"{wanted['type']}:{wanted['title']}({wanted.get('year')})"
         if is_series and wanted.get("season") is not None:
             wanted_label += f" S{wanted['season']:02d}" + (f"E{wanted['episode']:02d}" if wanted.get("episode") is not None else "")
-        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f6"
+        model_ver = f"{clf.model_name}@{clf.threshold:.2f}:f8"
         query_str = clf_mod.format_query(wanted)
 
         results: list[dict | None] = [None] * len(items)
@@ -192,7 +192,8 @@ def create_app(
                     channel.remove(elem)
         dcache.log_audit_many(audit_rows)
 
-        if not shadow and cfg_stop_after > 0 and accepted_n >= cfg_stop_after:
+        is_season_search = is_series and wanted.get("episode") is None
+        if not shadow and not is_season_search and cfg_stop_after > 0 and accepted_n >= cfg_stop_after:
             # Stop Radarr/Sonarr from re-querying slow upstream pages once we already have plenty of matches
             for child in list(channel):
                 if child.tag.endswith("}response") or child.tag == "response":

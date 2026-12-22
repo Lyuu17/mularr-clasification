@@ -65,6 +65,8 @@ def test_season_episode_regressions(name, expected):
         ("Stranger.Things.4x01.Capitolo.Uno.ITA.WEBRip.x264.mkv", "other"),
         ("Avatar.mkv", "unknown"),
         ("La vida es bella (1997).mkv", "unknown"),
+        ("十二猴子.12.Monkeys.S03E07.中英字幕.HDTVrip.720P-人人影视.mp4", "unknown"),
+        ("Children.Of.Dune.(Дети.Дюны).CD1.avi", "unknown"),
     ],
 )
 def test_language_regressions(name, expected):
@@ -180,6 +182,28 @@ def test_format_arr_title():
         rel_loki,
         model_meta={"attrs": ["codec:x265", "bit:10bit", "hdr:HDR"], "ripper": "MeM"},
     ) == "Loki (2021) S01E01 2160p WEB-DL HDR 10bit x265 MULTi ITALiAN-MeM"
+
+    # French MULTi.VF2 should emit MULTi FRENCH (not MULTi SPANiSH)
+    q_br = {"type": "series", "title": "Blade Runner 2099", "year": 2026, "season": 1, "episode": 2}
+    rel_vf2 = "Blade.Runner.2099.S01E02.MULTi.VF2.1080p.WEB.EAC3.5.1.Atmos.H264-FRQC.mkv"
+    assert parse.format_arr_title(
+        q_br,
+        parse.parse(rel_vf2, True, include_language=True),
+        rel_vf2,
+        model_meta={"attrs": ["codec:H.264", "audio:EAC3", "audio:Atmos"], "ripper": "FRQC"},
+    ) == "Blade Runner 2099 (2026) S01E02 1080p WEB-DL H.264 EAC3 Atmos MULTi FRENCH-FRQC"
+
+    # Spanish subs integrados should emit VOSE (not SPANiSH)
+    rel_vose = "Blade Runner 2099 (2026) 1x02 1080p - Birther of Worlds (Multisub) - Spanish subs integrados.mkv"
+    assert parse.format_arr_title(
+        q_br,
+        parse.parse(rel_vose, True, include_language=True),
+        rel_vose,
+    ) == "Blade Runner 2099 (2026) S01E02 1080p VOSE"
+
+    # WEBMux / DLMux map cleanly to WEB-DL
+    assert parse.source("12.Monkeys.3x07.Cultura.iTA.AC3.WEBMux.x264-ADE.CreW.mkv") == "WEB-DL"
+    assert parse.source("Mr.Robot.4x08.Richiesta.Scaduta.ITA.ENG.DLMux.XviD-Pir8.avi") == "WEB-DL"
 
 
 def test_format_arr_title_with_multitask_encoding_and_ripper():
